@@ -207,6 +207,27 @@ describe('GameGateway (e2e)', () => {
     for (const c of [back, bob, other]) c.ws.close();
   });
 
+  it('chat : diffusé à la table, spectateur compris, avec historique pour qui arrive', async () => {
+    const alice = await connect(url);
+    const watcher = await connect(url);
+    await alice.join('main', 'Alice');
+    await watcher.join('main', 'Watcher', 'spectator');
+
+    const r = watcher.request('send_chat', { text: '  Bonne chance !  ' });
+    const received = await alice.until('chat_message');
+    expect(received.data).toMatchObject({ from: { name: 'Watcher', role: 'spectator' }, text: 'Bonne chance !' });
+    expect(await watcher.until('ack')).toEqual({ event: 'ack', data: { requestId: r } });
+
+    const bob = await connect(url);
+    bob.request('join_table', { tableId: 'main', playerName: 'Bob', role: 'player' });
+    expect((await bob.until('chat_message')).data.text).toBe('Bonne chance !');
+
+    const tooLong = 'x'.repeat(GAME_RULES.CHAT_MAX_LENGTH + 1);
+    alice.request('send_chat', { text: tooLong });
+    expect(await alice.until('error')).toMatchObject({ data: { code: 'INVALID_MESSAGE' } });
+    for (const c of [alice, watcher, bob]) c.ws.close();
+  });
+
   it('une seconde connexion avec le même jeton remplace la première', async () => {
     const first = await connect(url);
     const welcome = await first.join('main', 'Alice');

@@ -18,6 +18,12 @@ import { Rooms } from './rooms.js';
  */
 
 export const RECONNECT_GRACE_MS = 60_000;
+/** Nombre de messages de chat gardés par table et renvoyés à qui arrive ou revient. */
+export const CHAT_HISTORY_SIZE = 50;
+/** Anti-flood : au plus `count` messages par fenêtre de `windowMs`, par membre. */
+export const CHAT_RATE_LIMIT = { count: 5, windowMs: 5_000 };
+
+type ChatMessage = Extract<ServerMessage, { event: 'chat_message' }>;
 
 export type OpResult = { ok: true } | { ok: false; code: ErrorCode; message: string };
 
@@ -30,6 +36,8 @@ interface Member<C> {
   /** Connexion active, ou `null` pendant une déconnexion. */
   conn: C | null;
   graceTimer: ReturnType<typeof setTimeout> | null;
+  /** Horodatages des derniers messages de chat (anti-flood). */
+  chatTimes: number[];
 }
 
 interface Table<C> {
@@ -37,6 +45,8 @@ interface Table<C> {
   game: TableGame;
   members: Map<string, Member<C>>;
   phaseTimer: ReturnType<typeof setTimeout> | null;
+  /** Derniers messages du chat de la table, du plus ancien au plus récent. */
+  chatHistory: ChatMessage[];
 }
 
 export interface TableManagerOptions<C> {
@@ -109,6 +119,7 @@ export class TableManager<C> {
       tableId: table.id,
       conn,
       graceTimer: null,
+      chatTimes: [],
     };
     table.members.set(id, member);
     this.tokens.set(member.token, member);
@@ -155,6 +166,35 @@ export class TableManager<C> {
 
   act(conn: C, move: Move): OpResult {
     return this.play(conn, (game, id) => game.act(id, move));
+  }
+
+  /* ------------------------------ Chat ------------------------------ */
+
+  /**
+   * Message de chat d'un membre (joueur ou spectateur), diffusé à toute sa table
+   * et gardé dans l'historique. Le texte a déjà été borné et nettoyé par Zod.
+   */
+  chat(conn: C, text: string): OpResult {
+    const member = this.connections.get(conn);
+    if (!member) return fail('NOT_IN_TABLE', "Vous n'êtes à aucune table.");
+    const table = this.tables.get(member.tableId);
+    if (!table) return fail('NOT_IN_TABLE', "Vous n'êtes à aucune table.");
+
+    const now = this.now();
+    member.chatTimes = member.chatTimes.filter((t) => now - t < CHAT_RATE_LIMIT.windowMs);
+    if (member.chatTimes.length >= CHAT_RATE_LIMIT.count) {
+      return fail('INVALID_ACTION', 'Trop de messages : patientez quelques secondes.');
+    }
+    member.chatTimes.push(now);
+
+    const message: ChatMessage = {
+      event: 'chat_message',
+      data: { from: { id: member.id, name: member.name, role: member.role }, text, sentAt: now },
+    };
+    table.chatHistory.push(message);
+    if (table.chatHistory.length > CHAT_HISTORY_SIZE) table.chatHistory.shift();
+    this.broadcast(table, [message]);
+    return OK;
   }
 
   /* ------------------------------ Divers ------------------------------ */
@@ -281,6 +321,8 @@ export class TableManager<C> {
       data: { playerId: member.id, playerToken: member.token, role: member.role },
     });
     this.options.send(conn, this.tableStateMessage(table));
+    // Historique du chat de la table, pour qui arrive ou revient.
+    for (const message of table.chatHistory) this.options.send(conn, message);
   }
 
   private broadcast(table: Table<C>, messages: ServerMessage[], except?: C): void {
@@ -297,7 +339,7 @@ export class TableManager<C> {
   }
 
   private createTable(id: string): Table<C> {
-    const table: Table<C> = { id, game: this.createGame(id), members: new Map(), phaseTimer: null };
+    const table: Table<C> = { id, game: this.createGame(id), members: new Map(), phaseTimer: null, chatHistory: [] };
     this.tables.set(id, table);
     return table;
   }

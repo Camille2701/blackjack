@@ -169,6 +169,68 @@ describe('TableManager', () => {
     expect(bob.last('table_state')?.data.players[0]).toMatchObject({ bet: 50, balance: 950, status: 'ready' });
   });
 
+  describe('chat', () => {
+    it('diffuse aux seuls membres de la table, spectateurs compris (ils peuvent écrire)', () => {
+      const m = setup();
+      const alice = new Conn('Alice');
+      const watcher = new Conn('Watcher');
+      const zoe = new Conn('Zoe');
+      join(m, alice);
+      join(m, watcher, 'main', 'spectator');
+      join(m, zoe, 'other');
+      for (const c of [alice, watcher, zoe]) c.clear();
+
+      expect(m.chat(watcher, 'Bonne chance !')).toEqual({ ok: true });
+      const expected = {
+        event: 'chat_message',
+        data: { from: { id: expect.any(String), name: 'Watcher', role: 'spectator' }, text: 'Bonne chance !', sentAt: 0 },
+      };
+      expect(alice.inbox).toEqual([expected]);
+      expect(watcher.inbox).toEqual([expected]);
+      expect(zoe.inbox).toEqual([]);
+    });
+
+    it('refuse hors table', () => {
+      const m = setup();
+      expect(m.chat(new Conn('X'), 'salut')).toMatchObject({ ok: false, code: 'NOT_IN_TABLE' });
+    });
+
+    it('renvoie les 50 derniers messages à qui arrive ou revient', () => {
+      const m = setup();
+      const alice = new Conn('Alice');
+      join(m, alice);
+      for (let i = 1; i <= 55; i++) {
+        m.chat(alice, `message ${i}`);
+        vi.advanceTimersByTime(1_000); // sous la limite anti-flood
+      }
+
+      const bob = new Conn('Bob');
+      join(m, bob);
+      const history = bob.inbox.filter((msg) => msg.event === 'chat_message');
+      expect(history).toHaveLength(50);
+      expect(bob.events().slice(0, 2)).toEqual(['welcome', 'table_state']);
+      expect(history[0].data).toMatchObject({ text: 'message 6' });
+      expect(history.at(-1)?.data).toMatchObject({ text: 'message 55' });
+
+      // Reconnexion : l'historique est renvoyé aussi.
+      const { playerToken } = bob.last('welcome')!.data;
+      m.disconnect(bob);
+      const back = new Conn('Bob');
+      join(m, back, 'main', 'player', playerToken);
+      expect(back.inbox.filter((msg) => msg.event === 'chat_message')).toHaveLength(50);
+    });
+
+    it('limite le débit : 5 messages par 5 secondes', () => {
+      const m = setup();
+      const alice = new Conn('Alice');
+      join(m, alice);
+      for (let i = 0; i < 5; i++) expect(m.chat(alice, `m${i}`)).toEqual({ ok: true });
+      expect(m.chat(alice, 'de trop')).toMatchObject({ ok: false, code: 'INVALID_ACTION' });
+      vi.advanceTimersByTime(5_000);
+      expect(m.chat(alice, 'à nouveau')).toEqual({ ok: true });
+    });
+  });
+
   it('supprime la table quand le dernier membre part', () => {
     const m = setup();
     const alice = new Conn('Alice');

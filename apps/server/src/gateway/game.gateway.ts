@@ -82,6 +82,11 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     this.reply(client, data.requestId, this.tables.act(client, data.move));
   }
 
+  @SubscribeMessage('send_chat')
+  onSendChat(@ConnectedSocket() client: WebSocket, @MessageBody() data: ClientData<'send_chat'>): void {
+    this.reply(client, data.requestId, this.tables.chat(client, data.text));
+  }
+
   /** Accusé de réception : `ack` si l'opération a réussi, `error` sinon, avec le même `requestId`. */
   private reply(client: WebSocket, requestId: string, result: OpResult): void {
     if (result.ok) this.send(client, { event: 'ack', data: { requestId } });

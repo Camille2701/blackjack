@@ -234,3 +234,27 @@ span.card.back {
 }
 .log-good { color: var(--good); font-weight: 600; }
 .log-bad { color: var(--bad); }
+
+/* -------------------------------- Chat -------------------------------- */
+
+.chat { display: grid; gap: 0.5rem; }
+.chat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 16rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.chat-list li { display: grid; gap: 0.1rem; padding: 0.35rem 0.5rem; border-radius: 8px; background: #f1efe6; }
+.chat-list li.mine { background: #fbeec2; }
+.chat-list li.muted { background: transparent; }
+.chat-meta { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; }
+.chat-meta time { color: var(--muted); margin-left: auto; }
+.chat-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.badge.spectator { background: #dfe7f5; color: #2b4a7a; }
+.chat-form { display: flex; gap: 0.4rem; }
+.chat-form input { flex: 1; }
+.chat-foot { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }

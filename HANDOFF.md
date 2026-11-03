@@ -108,7 +108,10 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - Service : signaux `lastRound` (résultat affiché pendant `results`), `log` (journal), `mySeat`.
   - Session d'onglet en `sessionStorage` (`core/tab-session.ts`) : table, pseudo, rôle et jeton. Au chargement, l'application reprend automatiquement la place de l'onglet. **Correctif** : le jeton était en `localStorage`, partagé entre onglets, si bien qu'un 2ᵉ onglet rejoignant la même table aurait pris la place du 1ᵉʳ. Limite connue : « dupliquer l'onglet » copie la session, et le double reprend la place de l'original (qui reçoit le code 4000 et un message clair).
   - Connexion perdue : message « rechargez la page pour reprendre votre place » ; la reconnexion automatique sans rechargement reste pour l'étape 10.
-- [ ] **Étape 9 — Chat de table et spectateurs.**
+- [x] **Étape 9 — Chat de table et spectateurs.**
+  - Serveur : `TableManager.chat` diffuse `chat_message` aux seuls membres de la table (joueurs et spectateurs peuvent écrire), garde les 50 derniers messages par table et les renvoie après `welcome` + `table_state` à l'arrivée et à la reconnexion. Anti-flood : 5 messages par 5 s et par membre (`INVALID_ACTION`). Handler `send_chat` dans la gateway.
+  - Client : `chat-panel` (historique, badge spectateur, heure, compteur de caractères, texte échappé par Angular) ; mode spectateur : bandeau, aucun contrôle de jeu, tout le reste visible.
+  - Recette (script à 3 clients via Nginx, puis contrôle visuel) : 2 joueurs + 1 spectateur, 3 manches, chat croisé, spectateur refusé s'il mise, carte cachée jamais divulguée, rechargement d'un joueur en pleine manche → même place, solde, mise, main, et historique du chat.
 - [ ] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.
 
 ## 5. Points en suspens

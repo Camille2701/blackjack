@@ -18,7 +18,7 @@
       </header>
 
       @if (isSpectator()) {
-        <p class="banner">Vous regardez en spectateur : vous voyez toute la table, sans pouvoir jouer.</p>
+        <p class="banner">👁 Vous regardez en spectateur : vous voyez toute la table et pouvez discuter, sans jouer.</p>
       }
 
       <app-dealer-area [cards]="t.dealerHand" [value]="t.dealerVisibleValue" />
@@ -56,6 +56,7 @@
     </div>
 
     <aside class="side">
+      <app-chat-panel [messages]="ws.chat()" [myId]="me()?.playerId ?? null" />
       <section class="panel">
         <h2>Journal</h2>
         <ol class="log">

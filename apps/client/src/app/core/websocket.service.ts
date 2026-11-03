@@ -93,6 +93,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** Code de fermeture du serveur quand la même place est reprise depuis un autre onglet. */
 const SESSION_REPLACED = 4000;
 const LOG_SIZE = 30;
+/** Messages de chat gardés dans l'onglet (l'historique de la table en fournit jusqu'à 50). */
+const CHAT_SIZE = 100;
+
+export type ChatEntry = ServerData<'chat_message'>;
 
 /**
  * Connexion WebSocket native au serveur de jeu.
@@ -118,6 +122,7 @@ export class WebSocketService {
   private readonly _table = signal<TableState | null>(null);
   private readonly _lastRound = signal<ServerData<'round_result'> | null>(null);
   private readonly _log = signal<LogEntry[]>([]);
+  private readonly _chat = signal<ChatEntry[]>([]);
   private readonly _lastError = signal<ClientError | null>(null);
 
   readonly status = this._status.asReadonly();
@@ -126,6 +131,8 @@ export class WebSocketService {
   /** Résultat de la dernière manche, affiché pendant la phase `results`. */
   readonly lastRound = this._lastRound.asReadonly();
   readonly log = this._log.asReadonly();
+  /** Chat de la table : historique reçu à l'arrivée, puis messages en direct. */
+  readonly chat = this._chat.asReadonly();
   readonly lastError = this._lastError.asReadonly();
   readonly joined = computed(() => this._me() !== null && this._table() !== null);
   /** Mon siège dans l'état reçu du serveur (null pour un spectateur). */
@@ -236,6 +243,10 @@ export class WebSocketService {
     }
   }
 
+  sendChat(text: string): Promise<void> {
+    return this.send('send_chat', { text });
+  }
+
   async leaveTable(): Promise<void> {
     await this.send('leave_table', {});
     // Départ volontaire : la place est libérée, la session d'onglet ne sert plus.
@@ -263,6 +274,8 @@ export class WebSocketService {
   private handle(message: ServerMessage): void {
     switch (message.event) {
       case 'welcome': {
+        // Nouvelle arrivée ou reconnexion : le serveur renvoie l'historique du chat juste après.
+        this._chat.set([]);
         this._me.set({ playerId: message.data.playerId, role: message.data.role });
         const session = readSession();
         if (session) writeSession({ ...session, playerToken: message.data.playerToken });
@@ -327,6 +340,9 @@ export class WebSocketService {
           );
         }
         break;
+      case 'chat_message':
+        this._chat.update((chat) => [...chat, message.data].slice(-CHAT_SIZE));
+        break;
       case 'ack':
         this.settle(message.data.requestId);
         break;
@@ -375,6 +391,7 @@ export class WebSocketService {
     this._table.set(null);
     this._lastRound.set(null);
     this._log.set([]);
+    this._chat.set([]);
   }
 
   /** Connexion perdue : l'état local n'est plus valide, les demandes en cours échouent. */

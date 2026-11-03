@@ -4,6 +4,7 @@ import { PHASE_LABELS } from '../../core/format';
 import { WebSocketService } from '../../core/websocket.service';
 import { ActionBar } from './action-bar';
 import { BetPanel } from './bet-panel';
+import { ChatPanel } from './chat-panel';
 import { Countdown } from './countdown';
 import { DealerArea } from './dealer-area';
 import { PlayerSeat, type SeatResult } from './player-seat';
@@ -15,7 +16,7 @@ import { PlayerSeat, type SeatResult } from './player-seat';
  */
 @Component({
   selector: 'app-table-view',
-  imports: [ActionBar, BetPanel, Countdown, DealerArea, PlayerSeat],
+  imports: [ActionBar, BetPanel, ChatPanel, Countdown, DealerArea, PlayerSeat],
   templateUrl: './table-view.html',
 })
 export class TableView {
