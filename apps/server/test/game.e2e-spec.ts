@@ -78,6 +78,48 @@ describe('GameGateway (e2e)', () => {
     c.ws.close();
   });
 
+  /** Rejoint une table et consomme welcome / table_state / ack ; renvoie l'id attribué. */
+  async function join(c: Awaited<ReturnType<typeof connect>>, tableId: string, playerName: string, role = 'player') {
+    c.send({ event: 'join_table', data: { requestId: `j-${playerName}`, tableId, playerName, role } });
+    const welcome = await c.next();
+    await c.next(); // table_state
+    await c.next(); // ack
+    if (welcome.event !== 'welcome') throw new Error(`welcome attendu, reçu ${welcome.event}`);
+    return welcome.data.playerId;
+  }
+
+  it('diffuse les arrivées et départs aux seuls membres de la table', async () => {
+    const alice = await connect(url);
+    const other = await connect(url);
+    await join(alice, 't1', 'Alice');
+    await join(other, 't2', 'Zoe');
+
+    const bob = await connect(url);
+    const bobId = await join(bob, 't1', 'Bob');
+
+    // Alice voit Bob arriver.
+    expect(await alice.next()).toMatchObject({ event: 'player_joined', data: { player: { id: bobId, name: 'Bob' } } });
+    const state = await alice.next();
+    expect(state.event).toBe('table_state');
+    if (state.event === 'table_state') expect(state.data.players.map((p) => p.name)).toEqual(['Alice', 'Bob']);
+
+    // Un spectateur ne génère pas de player_joined, mais met à jour spectatorCount.
+    const watcher = await connect(url);
+    await join(watcher, 't1', 'Watcher', 'spectator');
+    expect(await alice.next()).toMatchObject({ event: 'table_state', data: { spectatorCount: 1 } });
+
+    // Bob part : Alice est prévenue.
+    bob.ws.close();
+    expect(await alice.next()).toEqual({ event: 'player_left', data: { playerId: bobId } });
+    expect(await alice.next()).toMatchObject({ event: 'table_state', data: { players: [{ name: 'Alice' }] } });
+
+    // Zoe (table t2) n'a rien reçu : son prochain message est la réponse à sa propre demande.
+    other.send({ event: 'leave_table', data: { requestId: 'z1' } });
+    expect(await other.next()).toEqual({ event: 'ack', data: { requestId: 'z1' } });
+
+    for (const c of [alice, other, watcher]) c.ws.close();
+  });
+
   it('refuse une action de jeu hors table, puis hors phase', async () => {
     const c = await connect(url);
     c.send({ event: 'place_bet', data: { requestId: 'b1', amount: 50 } });
