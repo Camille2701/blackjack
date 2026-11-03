@@ -1,10 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { GAME_RULES, type Move } from '@blackjack/shared';
+import { describeError } from '../../core/error-messages';
 import { PHASE_LABELS } from '../../core/format';
 import { WebSocketService } from '../../core/websocket.service';
 import { ActionBar } from './action-bar';
 import { BetPanel } from './bet-panel';
 import { ChatPanel } from './chat-panel';
+import { ConnectionBanner } from './connection-banner';
 import { Countdown } from './countdown';
 import { DealerArea } from './dealer-area';
 import { PlayerSeat, type SeatResult } from './player-seat';
@@ -16,7 +18,7 @@ import { PlayerSeat, type SeatResult } from './player-seat';
  */
 @Component({
   selector: 'app-table-view',
-  imports: [ActionBar, BetPanel, ChatPanel, Countdown, DealerArea, PlayerSeat],
+  imports: [ActionBar, BetPanel, ChatPanel, ConnectionBanner, Countdown, DealerArea, PlayerSeat],
   templateUrl: './table-view.html',
 })
 export class TableView {
@@ -44,7 +46,9 @@ export class TableView {
     return map;
   });
 
-  protected readonly busy = signal(false);
+  protected readonly sending = signal(false);
+  /** Contrôles bloqués pendant une demande en cours ou une reconnexion. */
+  protected readonly busy = computed(() => this.sending() || this.ws.reconnecting());
   protected readonly actionError = signal<string | null>(null);
 
   protected placeBet(amount: number): void {
@@ -61,14 +65,14 @@ export class TableView {
   }
 
   private async request(send: () => Promise<void>): Promise<void> {
-    this.busy.set(true);
+    this.sending.set(true);
     this.actionError.set(null);
     try {
       await send();
     } catch (error) {
-      this.actionError.set(error instanceof Error ? error.message : 'Action refusée.');
+      this.actionError.set(describeError(error));
     } finally {
-      this.busy.set(false);
+      this.sending.set(false);
     }
   }
 }

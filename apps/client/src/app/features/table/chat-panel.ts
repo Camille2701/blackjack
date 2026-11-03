@@ -1,5 +1,6 @@
 import { Component, computed, effect, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 import { GAME_RULES } from '@blackjack/shared';
+import { describeError } from '../../core/error-messages';
 import { type ChatEntry, WebSocketService } from '../../core/websocket.service';
 
 /**
@@ -28,7 +29,7 @@ import { type ChatEntry, WebSocketService } from '../../core/websocket.service';
       <form class="chat-form" (submit)="$event.preventDefault(); submit()">
         <input #field type="text" [maxLength]="max" placeholder="Votre message…" aria-label="Message"
                [value]="draft()" (input)="draft.set(field.value)" [disabled]="sending()" />
-        <button type="submit" [disabled]="!canSend()">Envoyer</button>
+        <button type="submit" [disabled]="!canSend() || ws.reconnecting()">Envoyer</button>
       </form>
       <div class="chat-foot">
         <span class="muted">{{ draft().length }} / {{ max }}</span>
@@ -38,7 +39,7 @@ import { type ChatEntry, WebSocketService } from '../../core/websocket.service';
   `,
 })
 export class ChatPanel {
-  private readonly ws = inject(WebSocketService);
+  protected readonly ws = inject(WebSocketService);
   readonly messages = input.required<ChatEntry[]>();
   readonly myId = input<string | null>(null);
 
@@ -72,7 +73,7 @@ export class ChatPanel {
       await this.ws.sendChat(text);
       this.draft.set('');
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Message non envoyé.');
+      this.error.set(describeError(err));
     } finally {
       this.sending.set(false);
     }

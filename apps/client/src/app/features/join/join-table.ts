@@ -1,14 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import type { Role } from '@blackjack/shared';
-import { ServerError, WebSocketService } from '../../core/websocket.service';
-
-/** Messages lisibles pour les refus du serveur les plus courants. */
-const ERROR_LABELS: Partial<Record<string, string>> = {
-  NAME_TAKEN: 'Ce pseudo est déjà pris à cette table.',
-  TABLE_FULL: 'La table est complète : rejoignez-la en spectateur ou choisissez-en une autre.',
-  ALREADY_IN_TABLE: 'Vous êtes déjà à une table.',
-};
+import { describeError } from '../../core/error-messages';
+import { WebSocketService } from '../../core/websocket.service';
 
 @Component({
   selector: 'app-join-table',
@@ -38,13 +32,7 @@ export class JoinTable {
       await this.ws.connect();
       await this.ws.joinTable({ playerName: playerName.trim(), tableId: tableId.trim(), role });
     } catch (err) {
-      this.error.set(
-        err instanceof ServerError
-          ? (ERROR_LABELS[err.code] ?? err.message)
-          : err instanceof Error
-            ? err.message
-            : 'Erreur inconnue.',
-      );
+      this.error.set(describeError(err));
     } finally {
       this.submitting.set(false);
     }

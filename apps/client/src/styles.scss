@@ -258,3 +258,42 @@ span.card.back {
 .chat-form { display: flex; gap: 0.4rem; }
 .chat-form input { flex: 1; }
 .chat-foot { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
+
+/* ---------------------------- Erreurs et connexion ---------------------------- */
+
+.connection-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  background: #fff4d6;
+  color: #5c4300;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+}
+.connection-banner button.secondary { color: #5c4300; border-color: #c9a64b; }
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid #c9a64b;
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.stale { opacity: 0.55; filter: grayscale(0.4); pointer-events: none; }
+button.small { padding: 0.25rem 0.6rem; font-size: 0.85rem; }
+button.link { background: none; border: 0; color: inherit; padding: 0 0.25rem; cursor: pointer; }
+.action-error {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: rgb(179 38 30 / 85%);
+  color: white;
+}

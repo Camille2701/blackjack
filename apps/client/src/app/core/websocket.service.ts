@@ -1,4 +1,4 @@
-import { computed, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { computed, DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
 // Types uniquement : Zod reste côté serveur et n'entre pas dans le bundle client.
 import type {
   ClientData,
@@ -9,6 +9,7 @@ import type {
   ServerMessage,
   TableState,
 } from '@blackjack/shared';
+import { ClientFailure, messageFor, type ClientErrorCode } from './error-messages';
 import { cardLabel, OUTCOME_LABELS, PHASE_LABELS, signed } from './format';
 import { clearSession, readSession, writeSession } from './tab-session';
 
@@ -34,14 +35,12 @@ export function defaultSocketUrl(loc: Pick<Location, 'protocol' | 'host'> = loca
 }
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'open';
+export type { ClientErrorCode } from './error-messages';
 
 export interface Me {
   playerId: string;
   role: Role;
 }
-
-/** Erreurs affichables : codes du serveur, plus deux cas propres à la connexion. */
-export type ClientErrorCode = ErrorCode | 'CONNECTION_LOST' | 'SESSION_REPLACED';
 
 export interface ClientError {
   code: ClientErrorCode;
@@ -93,6 +92,21 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** Code de fermeture du serveur quand la même place est reprise depuis un autre onglet. */
 const SESSION_REPLACED = 4000;
 const LOG_SIZE = 30;
+
+/** Reconnexion automatique : nombre de tentatives avant d'abandonner. */
+export const MAX_RECONNECT_ATTEMPTS = 8;
+const RECONNECT_BASE_MS = 1_000;
+const RECONNECT_MAX_MS = 30_000;
+
+/**
+ * Délai avant la tentative n° `attempt` (à partir de 0) : 1 s, 2 s, 4 s, 8 s,
+ * 16 s puis 30 s au plus, avec ±20 % d'aléa pour que tous les clients coupés
+ * en même temps ne reviennent pas tous à la même seconde.
+ */
+export function reconnectDelay(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
+  return Math.round(base * (0.8 + 0.4 * random()));
+}
 /** Messages de chat gardés dans l'onglet (l'historique de la table en fournit jusqu'à 50). */
 const CHAT_SIZE = 100;
 
@@ -116,6 +130,7 @@ export class WebSocketService {
   private socket: SocketLike | null = null;
   private readonly pending = new Map<string, PendingRequest>();
   private logCounter = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly _status = signal<ConnectionStatus>('disconnected');
   private readonly _me = signal<Me | null>(null);
@@ -124,6 +139,9 @@ export class WebSocketService {
   private readonly _log = signal<LogEntry[]>([]);
   private readonly _chat = signal<ChatEntry[]>([]);
   private readonly _lastError = signal<ClientError | null>(null);
+  private readonly _reconnecting = signal(false);
+  private readonly _reconnectAttempt = signal(0);
+  private readonly _nextRetryAt = signal<number | null>(null);
 
   readonly status = this._status.asReadonly();
   readonly me = this._me.asReadonly();
@@ -134,12 +152,30 @@ export class WebSocketService {
   /** Chat de la table : historique reçu à l'arrivée, puis messages en direct. */
   readonly chat = this._chat.asReadonly();
   readonly lastError = this._lastError.asReadonly();
+  /** Vrai pendant la reconnexion automatique : la dernière table reste affichée, grisée. */
+  readonly reconnecting = this._reconnecting.asReadonly();
+  /** Numéro de la tentative en cours ou à venir (1 à MAX_RECONNECT_ATTEMPTS). */
+  readonly reconnectAttempt = this._reconnectAttempt.asReadonly();
+  /** Heure de la prochaine tentative (null pendant une tentative). */
+  readonly nextRetryAt = this._nextRetryAt.asReadonly();
   readonly joined = computed(() => this._me() !== null && this._table() !== null);
   /** Mon siège dans l'état reçu du serveur (null pour un spectateur). */
   readonly mySeat = computed(() => {
     const me = this._me();
     return this._table()?.players.find((p) => p.id === me?.playerId) ?? null;
   });
+
+  constructor() {
+    // Retour du réseau : on retente tout de suite au lieu d'attendre le prochain délai.
+    const onOnline = () => {
+      if (this._reconnecting()) this.retryNow();
+    };
+    globalThis.addEventListener?.('online', onOnline);
+    inject(DestroyRef).onDestroy(() => {
+      globalThis.removeEventListener?.('online', onOnline);
+      this.clearRetryTimer();
+    });
+  }
 
   /** Ouvre la connexion (sans effet si elle est déjà ouverte). */
   connect(url: string = defaultSocketUrl()): Promise<void> {
@@ -156,41 +192,43 @@ export class WebSocketService {
         resolve();
       });
       socket.addEventListener('error', () => {
-        if (this._status() === 'connecting') reject(new Error('Connexion au serveur impossible.'));
+        if (this._status() === 'connecting') reject(new ClientFailure('CONNECTION_LOST', 'Connexion au serveur impossible.'));
       });
       socket.addEventListener('close', (event) => {
-        if (this.socket !== socket) return; // ancienne connexion remplacée
+        if (this.socket !== socket) return; // fermeture voulue, ou ancienne connexion remplacée
         this.socket = null;
-        const wasJoined = this.joined();
-        this.reset();
-        if (event.code === SESSION_REPLACED) {
-          // Un autre onglet a repris cette place : celui-ci ne doit pas la reprendre au rechargement.
-          clearSession();
-          this._lastError.set({ code: 'SESSION_REPLACED', message: 'Votre place a été reprise depuis un autre onglet.' });
-        } else if (wasJoined) {
-          this._lastError.set({
-            code: 'CONNECTION_LOST',
-            message: 'Connexion au serveur perdue. Rechargez la page pour reprendre votre place.',
-          });
-        }
-        reject(new Error('Connexion au serveur impossible.'));
+        this._status.set('disconnected');
+        this.rejectPending();
+        reject(new ClientFailure('CONNECTION_LOST', 'Connexion au serveur impossible.'));
+        this.onUnexpectedClose(event.code);
       });
       socket.addEventListener('message', (event) => this.onRawMessage(event.data));
     });
   }
 
+  /** Fermeture volontaire : pas de reconnexion automatique. */
   disconnect(): void {
     const socket = this.socket;
     this.socket = null;
     socket?.close();
+    this.stopReconnecting();
     this.reset();
+  }
+
+  /** Bouton « Réessayer » : tentative immédiate, ou reprise de la session après un abandon. */
+  retry(): Promise<boolean> {
+    if (this._reconnecting()) {
+      this.retryNow();
+      return Promise.resolve(true);
+    }
+    return this.resumeSession();
   }
 
   /** Envoie une demande typée ; résolue sur `ack`, rejetée (`ServerError`) sur `error`. */
   send<E extends ClientEvent>(event: E, data: RequestData<E>): Promise<void> {
     const socket = this.socket;
     if (!socket || socket.readyState !== OPEN) {
-      return Promise.reject(new Error("La connexion au serveur n'est pas ouverte."));
+      return Promise.reject(new ClientFailure('NOT_CONNECTED'));
     }
 
     const requestId = crypto.randomUUID();
@@ -200,7 +238,7 @@ export class WebSocketService {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error('Le serveur ne répond pas.'));
+        reject(new ClientFailure('TIMEOUT'));
       }, REQUEST_TIMEOUT_MS);
       this.pending.set(requestId, { resolve, reject, timer });
       socket.send(JSON.stringify(message));
@@ -235,10 +273,8 @@ export class WebSocketService {
       await this.joinTable(session);
       return true;
     } catch (error) {
-      this._lastError.set({
-        code: error instanceof ServerError ? error.code : 'CONNECTION_LOST',
-        message: `Impossible de reprendre votre place : ${error instanceof Error ? error.message : 'erreur inconnue'}`,
-      });
+      const code: ClientErrorCode = error instanceof ServerError ? error.code : 'CONNECTION_LOST';
+      this.setError(code, `Impossible de reprendre votre place. ${messageFor(code, (error as Error).message)}`);
       return false;
     }
   }
@@ -248,6 +284,7 @@ export class WebSocketService {
   }
 
   async leaveTable(): Promise<void> {
+    this.stopReconnecting();
     await this.send('leave_table', {});
     // Départ volontaire : la place est libérée, la session d'onglet ne sert plus.
     clearSession();
@@ -351,7 +388,7 @@ export class WebSocketService {
         if (requestId && this.pending.has(requestId)) {
           this.settle(requestId, new ServerError(code, text));
         } else {
-          this._lastError.set({ code, message: text });
+          this.setError(code, messageFor(code, text));
         }
         break;
       }
@@ -394,14 +431,112 @@ export class WebSocketService {
     this._chat.set([]);
   }
 
-  /** Connexion perdue : l'état local n'est plus valide, les demandes en cours échouent. */
+  /* -------------------------- Reconnexion automatique -------------------------- */
+
+  /** Fermeture qui n'a pas été demandée : reconnexion si l'onglet avait une place. */
+  private onUnexpectedClose(code: number): void {
+    if (code === SESSION_REPLACED) {
+      // Un autre onglet a repris cette place : celui-ci ne doit ni la reprendre, ni insister.
+      clearSession();
+      this.stopReconnecting();
+      this.reset();
+      this.setError('SESSION_REPLACED');
+      return;
+    }
+    if (readSession() && (this.joined() || this._reconnecting())) {
+      this.scheduleReconnect();
+      return;
+    }
+    const wasJoined = this.joined();
+    this.reset();
+    if (wasJoined) this.setError('CONNECTION_LOST');
+  }
+
+  private scheduleReconnect(): void {
+    this.clearRetryTimer();
+    const attempt = this._reconnectAttempt();
+    if (attempt >= MAX_RECONNECT_ATTEMPTS) {
+      this.giveUp();
+      return;
+    }
+    const delay = reconnectDelay(attempt);
+    this._reconnecting.set(true);
+    this._nextRetryAt.set(Date.now() + delay);
+    this.retryTimer = setTimeout(() => void this.attemptReconnect(), delay);
+  }
+
+  private retryNow(): void {
+    this.clearRetryTimer();
+    void this.attemptReconnect();
+  }
+
+  private async attemptReconnect(): Promise<void> {
+    this.retryTimer = null;
+    this._nextRetryAt.set(null);
+    const session = readSession();
+    if (!session) {
+      this.giveUp();
+      return;
+    }
+    this._reconnectAttempt.update((n) => n + 1);
+    try {
+      // En cas d'échec, la fermeture du socket replanifie la tentative suivante.
+      await this.connect();
+    } catch {
+      return;
+    }
+    try {
+      await this.joinTable(session);
+      this.stopReconnecting();
+      this._lastError.set(null);
+    } catch (error) {
+      if (error instanceof ServerError) {
+        // Le serveur refuse la reprise (place expirée et pseudo repris…) : inutile d'insister.
+        this.stopReconnecting();
+        this.disconnect();
+        this.setError(error.code, `Impossible de reprendre votre place. ${messageFor(error.code, error.message)}`);
+      } else {
+        // Pas de réponse : on ferme, ce qui replanifie une tentative.
+        this.socket?.close();
+      }
+    }
+  }
+
+  private giveUp(): void {
+    this.stopReconnecting();
+    this.reset();
+    // La session d'onglet est gardée : « Réessayer » ou un rechargement pourront reprendre la place.
+    this.setError('RECONNECT_FAILED');
+  }
+
+  private stopReconnecting(): void {
+    this.clearRetryTimer();
+    this._reconnecting.set(false);
+    this._reconnectAttempt.set(0);
+    this._nextRetryAt.set(null);
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  private setError(code: ClientErrorCode, message: string = messageFor(code)): void {
+    this._lastError.set({ code, message });
+  }
+
+  private rejectPending(): void {
+    for (const [requestId, request] of this.pending) {
+      clearTimeout(request.timer);
+      request.reject(new ClientFailure('CONNECTION_LOST'));
+      this.pending.delete(requestId);
+    }
+  }
+
+  /** Plus de connexion utilisable : l'état local n'est plus valide, les demandes en cours échouent. */
   private reset(): void {
     this._status.set('disconnected');
     this.clearTableState();
-    for (const [requestId, request] of this.pending) {
-      clearTimeout(request.timer);
-      request.reject(new Error('Connexion au serveur perdue.'));
-      this.pending.delete(requestId);
-    }
+    this.rejectPending();
   }
 }

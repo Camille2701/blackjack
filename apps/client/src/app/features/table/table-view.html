@@ -1,5 +1,6 @@
 @if (table(); as t) {
-  <section class="table-layout">
+  <app-connection-banner />
+  <section class="table-layout" [class.stale]="ws.reconnecting()">
     <div class="felt">
       <header class="table-header">
         <div>
@@ -51,7 +52,10 @@
         }
       }
       @if (actionError(); as message) {
-        <p class="error-light" role="alert">{{ message }}</p>
+        <p class="action-error" role="alert">
+          {{ message }}
+          <button type="button" class="link" aria-label="Fermer le message" (click)="actionError.set(null)">✕</button>
+        </p>
       }
     </div>
 

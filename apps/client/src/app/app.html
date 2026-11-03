@@ -9,9 +9,12 @@
 
   <footer class="status-line">
     <span class="presence" [class.online]="ws.status() === 'open'"></span>
-    Connexion : {{ ws.status() === 'open' ? 'établie' : ws.status() === 'connecting' ? 'en cours…' : 'fermée' }}
+    Connexion : {{ ws.reconnecting() ? 'reconnexion…' : ws.status() === 'open' ? 'établie' : ws.status() === 'connecting' ? 'en cours…' : 'fermée' }}
     @if (ws.lastError(); as error) {
       · <span class="error-light" role="alert">{{ error.message }}</span>
+      @if (!ws.joined() && canRetry(error.code)) {
+        <button type="button" class="secondary small" (click)="retry()">Réessayer</button>
+      }
     }
   </footer>
 </main>
