@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { createWsAdapter } from './../src/network/client-message-parser.js';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -13,6 +14,8 @@ describe('AppController (e2e)', () => {
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    // Sans adaptateur explicite, Nest chercherait Socket.IO (non installé).
+    app.useWebSocketAdapter(createWsAdapter(app));
     await app.init();
   });
 
