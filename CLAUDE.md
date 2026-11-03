@@ -25,6 +25,8 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 - Format imposé par `WsAdapter` : `{ "event": string, "data": object }`.
 - Tous les messages sont définis dans `packages/shared/src/protocol.ts` (`ClientMessageSchema`, `ServerMessageSchema`). Pour ajouter un message : l'ajouter d'abord dans ce fichier, puis dans les unions discriminées.
 - Le serveur valide chaque message reçu avec Zod (`parseClientMessage`). Le client reçoit les messages avec `JSON.parse` et un garde minimal (champ `event` de type chaîne) : il fait confiance au serveur.
+- Après chaque action, le serveur envoie les événements fins puis un `table_state` complet : **le client affiche `table_state`**, les autres événements servent au journal et aux résultats. Le client ne calcule rien qui fasse foi (seulement le compte à rebours et l'état des boutons, à titre indicatif).
+- Session d'onglet en **`sessionStorage`** (jamais `localStorage`, partagé entre onglets) : un rechargement reprend la place avec le `playerToken`.
 - Chaque demande du client porte un `requestId`. Le serveur répond par `ack` ou par `error` avec le même `requestId`.
 - Le heartbeat utilise les frames ping/pong natives de WebSocket, pas de message applicatif.
 

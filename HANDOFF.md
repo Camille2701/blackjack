@@ -102,7 +102,12 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - `TableGame` n'a aucun timer : horloge injectée, l'appelant planifie un réveil à `endsAt` et appelle `tick()`. Chaque opération renvoie les messages à diffuser (tous publics, carte cachée en `{ hidden: true }` jusqu'à `dealer_reveal`). La mise est débitée à `place_bet` et rendue avec le gain au règlement. Mises closes quand tous les joueurs connectés ont misé ou au chrono ; tour expiré → `stand` automatique ; blackjack du croupier → pas de tour de joueur ; le croupier ne tire pas si toutes les mains ont sauté.
   - Nouveau code d'erreur `INVALID_ACTION` dans le protocole (miser deux fois, doubler après deux cartes, mise hors bornes).
   - Développée avant l'étape 6, qui la branche sur la gateway.
-- [ ] **Étape 8 — Interface de jeu Angular** : table, cartes, mises, boutons d'action, chronos, résultats.
+- [x] **Étape 8 — Interface de jeu Angular** : table, cartes, mises, boutons d'action, chronos, résultats.
+  - Serveur : `table_state` est maintenant envoyé après **chaque** lot d'événements de jeu (plus seulement aux changements de phase) ; le client remplace son état et n'a rien à déduire. Les événements fins alimentent le journal.
+  - Client : composants `features/table/` (`playing-card`, `dealer-area` avec carte cachée, `player-seat` avec pastille de connexion et résultat, `countdown`, `bet-panel`, `action-bar` actif seulement pendant mon tour, `table-view`). Tout ce qui est affiché vient du serveur ; seuls le compte à rebours (depuis `endsAt`) et les boutons grisés sont calculés côté client, à titre indicatif.
+  - Service : signaux `lastRound` (résultat affiché pendant `results`), `log` (journal), `mySeat`.
+  - Session d'onglet en `sessionStorage` (`core/tab-session.ts`) : table, pseudo, rôle et jeton. Au chargement, l'application reprend automatiquement la place de l'onglet. **Correctif** : le jeton était en `localStorage`, partagé entre onglets, si bien qu'un 2ᵉ onglet rejoignant la même table aurait pris la place du 1ᵉʳ. Limite connue : « dupliquer l'onglet » copie la session, et le double reprend la place de l'original (qui reçoit le code 4000 et un message clair).
+  - Connexion perdue : message « rechargez la page pour reprendre votre place » ; la reconnexion automatique sans rechargement reste pour l'étape 10.
 - [ ] **Étape 9 — Chat de table et spectateurs.**
 - [ ] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.
 

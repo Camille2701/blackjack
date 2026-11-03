@@ -1,19 +1,73 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { GAME_RULES, type Move } from '@blackjack/shared';
+import { PHASE_LABELS } from '../../core/format';
 import { WebSocketService } from '../../core/websocket.service';
+import { ActionBar } from './action-bar';
+import { BetPanel } from './bet-panel';
+import { Countdown } from './countdown';
+import { DealerArea } from './dealer-area';
+import { PlayerSeat, type SeatResult } from './player-seat';
 
-/** Vue minimale d'une table : qui est là. L'écran de jeu complet arrive à l'étape 8. */
+/**
+ * Table de jeu. Tout ce qui est affiché vient du serveur (`table_state`,
+ * `round_result`, journal) ; les actions ne sont que des demandes que le
+ * serveur accepte (`ack`) ou refuse (`error`).
+ */
 @Component({
   selector: 'app-table-view',
+  imports: [ActionBar, BetPanel, Countdown, DealerArea, PlayerSeat],
   templateUrl: './table-view.html',
 })
 export class TableView {
   protected readonly ws = inject(WebSocketService);
   protected readonly table = this.ws.table;
   protected readonly me = this.ws.me;
+  protected readonly seat = this.ws.mySeat;
   protected readonly isSpectator = computed(() => this.me()?.role === 'spectator');
+  protected readonly phaseLabel = computed(() => PHASE_LABELS[this.table()?.phase ?? 'waiting']);
+
+  /** Durée de la phase en cours, pour la barre du chrono de phase. */
+  protected readonly phaseDuration = computed(() =>
+    this.table()?.phase === 'results' ? GAME_RULES.RESULTS_DURATION_MS : GAME_RULES.BETTING_DURATION_MS,
+  );
+  protected readonly showPhaseTimer = computed(() => {
+    const phase = this.table()?.phase;
+    return phase === 'betting' || phase === 'results';
+  });
+
+  /** Résultats de la dernière manche, indexés par joueur (affichés pendant `results`). */
+  protected readonly results = computed(() => {
+    const round = this.ws.lastRound();
+    const map = new Map<string, SeatResult>();
+    for (const r of round?.results ?? []) map.set(r.playerId, { outcome: r.outcome, payout: r.payout });
+    return map;
+  });
+
+  protected readonly busy = signal(false);
+  protected readonly actionError = signal<string | null>(null);
+
+  protected placeBet(amount: number): void {
+    void this.request(() => this.ws.send('place_bet', { amount }));
+  }
+
+  protected play(move: Move): void {
+    void this.request(() => this.ws.send('player_action', { move }));
+  }
 
   protected leave(): void {
     // En cas d'échec (connexion perdue), l'état est de toute façon remis à zéro.
     this.ws.leaveTable().catch(() => this.ws.disconnect());
+  }
+
+  private async request(send: () => Promise<void>): Promise<void> {
+    this.busy.set(true);
+    this.actionError.set(null);
+    try {
+      await send();
+    } catch (error) {
+      this.actionError.set(error instanceof Error ? error.message : 'Action refusée.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 }

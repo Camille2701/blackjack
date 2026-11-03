@@ -1,14 +1,17 @@
-<main>
+<main [class.wide]="ws.joined()">
   @if (ws.joined()) {
     <app-table-view />
+  } @else if (resuming()) {
+    <p class="card">Reprise de votre place…</p>
   } @else {
     <app-join-table />
   }
 
-  <footer class="muted">
-    Connexion : {{ ws.status() }}
+  <footer class="status-line">
+    <span class="presence" [class.online]="ws.status() === 'open'"></span>
+    Connexion : {{ ws.status() === 'open' ? 'établie' : ws.status() === 'connecting' ? 'en cours…' : 'fermée' }}
     @if (ws.lastError(); as error) {
-      · <span class="error">{{ error.message }}</span>
+      · <span class="error-light" role="alert">{{ error.message }}</span>
     }
   </footer>
 </main>

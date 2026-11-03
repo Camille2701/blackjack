@@ -1,36 +1,71 @@
 @if (table(); as t) {
-  <section class="card">
-    <header class="row">
-      <h1>Table « {{ t.tableId }} »</h1>
-      <button type="button" class="secondary" (click)="leave()">Quitter</button>
-    </header>
+  <section class="table-layout">
+    <div class="felt">
+      <header class="table-header">
+        <div>
+          <h1>Table « {{ t.tableId }} »</h1>
+          <p class="phase">
+            {{ phaseLabel() }}
+            @if (showPhaseTimer()) {
+              <app-countdown [endsAt]="t.endsAt" [duration]="phaseDuration()" />
+            }
+          </p>
+        </div>
+        <div class="header-side">
+          <span class="muted-light">{{ t.spectatorCount }} spectateur(s)</span>
+          <button type="button" class="secondary" (click)="leave()">Quitter</button>
+        </div>
+      </header>
 
-    <p class="muted">
-      Phase : <strong>{{ t.phase }}</strong>
-      · {{ t.players.length }} joueur(s)
-      · {{ t.spectatorCount }} spectateur(s)
       @if (isSpectator()) {
-        · vous regardez en spectateur
+        <p class="banner">Vous regardez en spectateur : vous voyez toute la table, sans pouvoir jouer.</p>
       }
-    </p>
 
-    <ul class="players">
-      @for (player of t.players; track player.id) {
-        <li [class.me]="player.id === me()?.playerId">
-          <span>
-            {{ player.name }}
-            @if (player.id === me()?.playerId) {
-              <em>(vous)</em>
-            }
-            @if (!player.connected) {
-              <em>(déconnecté)</em>
-            }
-          </span>
-          <span>{{ player.balance }} jetons</span>
-        </li>
-      } @empty {
-        <li class="muted">Aucun joueur assis pour l'instant.</li>
+      <app-dealer-area [cards]="t.dealerHand" [value]="t.dealerVisibleValue" />
+
+      @if (ws.lastRound(); as round) {
+        <p class="banner result-banner">Le croupier termine à {{ round.dealerValue }}.</p>
       }
-    </ul>
+
+      <div class="seats">
+        @for (player of t.players; track player.id) {
+          <app-player-seat
+            [player]="player"
+            [isMe]="player.id === me()?.playerId"
+            [isTurn]="t.phase === 'player_turns' && player.id === t.currentPlayerId"
+            [endsAt]="t.endsAt"
+            [result]="results().get(player.id) ?? null"
+          />
+        } @empty {
+          <p class="muted-light">Aucun joueur assis pour l'instant.</p>
+        }
+      </div>
+
+      @if (seat(); as s) {
+        @if (t.phase === 'betting' && s.status === 'betting') {
+          <app-bet-panel [balance]="s.balance" [busy]="busy()" (bet)="placeBet($event)" />
+        } @else if (t.phase === 'player_turns' && s.status === 'playing') {
+          <app-action-bar [table]="t" [seat]="s" [busy]="busy()" (move)="play($event)" />
+        } @else if (t.phase === 'betting') {
+          <p class="controls hint">Mise placée, en attente des autres joueurs…</p>
+        }
+      }
+      @if (actionError(); as message) {
+        <p class="error-light" role="alert">{{ message }}</p>
+      }
+    </div>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Journal</h2>
+        <ol class="log">
+          @for (entry of ws.log(); track entry.id) {
+            <li [class]="'log-' + entry.tone">{{ entry.text }}</li>
+          } @empty {
+            <li class="muted">Rien pour l'instant.</li>
+          }
+        </ol>
+      </section>
+    </aside>
   </section>
 }

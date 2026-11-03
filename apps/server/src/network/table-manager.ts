@@ -237,12 +237,14 @@ export class TableManager<C> {
     this.schedule(table);
   }
 
-  /** Diffuse les messages d'une opération de jeu et replanifie le chrono. */
+  /**
+   * Diffuse les messages d'une opération de jeu, suivis de l'état complet, et
+   * replanifie le chrono. Les événements fins servent au journal ; `table_state`
+   * est la seule source de ce que le client affiche, qui n'a ainsi rien à déduire
+   * (un `stand`, par exemple, n'a pas d'événement dédié).
+   */
   private dispatch(table: Table<C>, events: ServerMessage[]): void {
-    // À chaque changement de phase, l'état complet suit : un client qui aurait
-    // manqué un message se resynchronise.
-    const phaseChanged = events.some((m) => m.event === 'phase_changed');
-    this.broadcast(table, phaseChanged ? [...events, this.tableStateMessage(table)] : events);
+    if (events.length > 0) this.broadcast(table, [...events, this.tableStateMessage(table)]);
     this.schedule(table);
   }
 

@@ -1,13 +1,24 @@
 import { computed, Injectable, InjectionToken, inject, signal } from '@angular/core';
 // Types uniquement : Zod reste côté serveur et n'entre pas dans le bundle client.
-import type { ClientData, ClientEvent, ErrorCode, Role, ServerMessage, TableState } from '@blackjack/shared';
+import type {
+  ClientData,
+  ClientEvent,
+  ErrorCode,
+  Role,
+  ServerData,
+  ServerMessage,
+  TableState,
+} from '@blackjack/shared';
+import { cardLabel, OUTCOME_LABELS, PHASE_LABELS, signed } from './format';
+import { clearSession, readSession, writeSession } from './tab-session';
 
 /** Sous-ensemble de l'API WebSocket du navigateur utilisé par le service (remplaçable en test). */
 export interface SocketLike {
   readonly readyState: number;
   send(data: string): void;
   close(): void;
-  addEventListener(type: 'open' | 'close' | 'error', listener: () => void): void;
+  addEventListener(type: 'open' | 'error', listener: () => void): void;
+  addEventListener(type: 'close', listener: (event: { code: number }) => void): void;
   addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
 }
 
@@ -27,6 +38,21 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'open';
 export interface Me {
   playerId: string;
   role: Role;
+}
+
+/** Erreurs affichables : codes du serveur, plus deux cas propres à la connexion. */
+export type ClientErrorCode = ErrorCode | 'CONNECTION_LOST' | 'SESSION_REPLACED';
+
+export interface ClientError {
+  code: ClientErrorCode;
+  message: string;
+}
+
+/** Ligne du journal de table, construite à partir des événements reçus du serveur. */
+export interface LogEntry {
+  id: number;
+  text: string;
+  tone: 'info' | 'good' | 'bad';
 }
 
 /** Erreur renvoyée par le serveur (`error`), rejetée par `send()`. */
@@ -64,30 +90,9 @@ function isServerMessage(value: unknown): value is ServerMessage {
 
 const OPEN = 1;
 const REQUEST_TIMEOUT_MS = 10_000;
-
-/**
- * Jeton de reconnexion, mémorisé par table : en rechargeant l'onglet, le
- * joueur retrouve sa place et son solde. Le stockage peut être indisponible
- * (navigation privée, stockage bloqué) : on s'en passe alors.
- */
-const tokenKey = (tableId: string) => `blackjack.playerToken.${tableId}`;
-
-function readToken(tableId: string): string | undefined {
-  try {
-    return localStorage.getItem(tokenKey(tableId)) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeToken(tableId: string, token: string | null): void {
-  try {
-    if (token === null) localStorage.removeItem(tokenKey(tableId));
-    else localStorage.setItem(tokenKey(tableId), token);
-  } catch {
-    // Stockage indisponible : pas de reconnexion automatique, sans gravité.
-  }
-}
+/** Code de fermeture du serveur quand la même place est reprise depuis un autre onglet. */
+const SESSION_REPLACED = 4000;
+const LOG_SIZE = 30;
 
 /**
  * Connexion WebSocket native au serveur de jeu.
@@ -96,27 +101,38 @@ function writeToken(tableId: string, token: string | null): void {
  *   et la promesse se résout sur `ack` / se rejette sur `error`.
  * - Réception : `JSON.parse` et garde minimal (`isServerMessage`) ; la validation
  *   complète avec Zod est faite par le serveur, qui fait autorité.
- * - État exposé en signals, en lecture seule. Le serveur fait autorité : le
- *   client ne fait que refléter ce qu'il reçoit.
+ * - État exposé en signals, en lecture seule. Le client n'affiche que ce que le
+ *   serveur envoie : `table_state` est la source de l'état de la table, les
+ *   autres événements alimentent le journal et les résultats de la manche.
+ * - Session d'onglet (`sessionStorage`) : un rechargement reprend la place.
  */
 @Injectable({ providedIn: 'root' })
 export class WebSocketService {
   private readonly createSocket = inject(SOCKET_FACTORY);
   private socket: SocketLike | null = null;
   private readonly pending = new Map<string, PendingRequest>();
-  /** Table demandée par le dernier `join_table`, pour ranger le jeton reçu dans `welcome`. */
-  private joiningTableId: string | null = null;
+  private logCounter = 0;
 
   private readonly _status = signal<ConnectionStatus>('disconnected');
   private readonly _me = signal<Me | null>(null);
   private readonly _table = signal<TableState | null>(null);
-  private readonly _lastError = signal<{ code: ErrorCode; message: string } | null>(null);
+  private readonly _lastRound = signal<ServerData<'round_result'> | null>(null);
+  private readonly _log = signal<LogEntry[]>([]);
+  private readonly _lastError = signal<ClientError | null>(null);
 
   readonly status = this._status.asReadonly();
   readonly me = this._me.asReadonly();
   readonly table = this._table.asReadonly();
+  /** Résultat de la dernière manche, affiché pendant la phase `results`. */
+  readonly lastRound = this._lastRound.asReadonly();
+  readonly log = this._log.asReadonly();
   readonly lastError = this._lastError.asReadonly();
   readonly joined = computed(() => this._me() !== null && this._table() !== null);
+  /** Mon siège dans l'état reçu du serveur (null pour un spectateur). */
+  readonly mySeat = computed(() => {
+    const me = this._me();
+    return this._table()?.players.find((p) => p.id === me?.playerId) ?? null;
+  });
 
   /** Ouvre la connexion (sans effet si elle est déjà ouverte). */
   connect(url: string = defaultSocketUrl()): Promise<void> {
@@ -135,10 +151,21 @@ export class WebSocketService {
       socket.addEventListener('error', () => {
         if (this._status() === 'connecting') reject(new Error('Connexion au serveur impossible.'));
       });
-      socket.addEventListener('close', () => {
+      socket.addEventListener('close', (event) => {
         if (this.socket !== socket) return; // ancienne connexion remplacée
         this.socket = null;
+        const wasJoined = this.joined();
         this.reset();
+        if (event.code === SESSION_REPLACED) {
+          // Un autre onglet a repris cette place : celui-ci ne doit pas la reprendre au rechargement.
+          clearSession();
+          this._lastError.set({ code: 'SESSION_REPLACED', message: 'Votre place a été reprise depuis un autre onglet.' });
+        } else if (wasJoined) {
+          this._lastError.set({
+            code: 'CONNECTION_LOST',
+            message: 'Connexion au serveur perdue. Rechargez la page pour reprendre votre place.',
+          });
+        }
         reject(new Error('Connexion au serveur impossible.'));
       });
       socket.addEventListener('message', (event) => this.onRawMessage(event.data));
@@ -173,20 +200,47 @@ export class WebSocketService {
     });
   }
 
-  /** Rejoint une table, en reprenant sa place si un jeton a été mémorisé pour elle. */
-  joinTable(data: RequestData<'join_table'>): Promise<void> {
+  /**
+   * Rejoint une table. Si cet onglet a déjà une place à cette table (session
+   * d'onglet), son jeton est renvoyé pour la reprendre.
+   */
+  async joinTable(data: RequestData<'join_table'>): Promise<void> {
     this._lastError.set(null);
-    this.joiningTableId = data.tableId;
-    return this.send('join_table', { ...data, playerToken: data.playerToken ?? readToken(data.tableId) });
+    const session = readSession();
+    const playerToken =
+      data.playerToken ?? (session?.tableId === data.tableId ? session.playerToken : undefined);
+    writeSession({ tableId: data.tableId, playerName: data.playerName, role: data.role, playerToken });
+    try {
+      await this.send('join_table', { ...data, playerToken });
+    } catch (error) {
+      // Refus du serveur (nom pris, table complète…) : rien à reprendre au rechargement.
+      if (error instanceof ServerError) clearSession();
+      throw error;
+    }
+  }
+
+  /** Au démarrage : reprend la place de cet onglet s'il en avait une (rechargement de la page). */
+  async resumeSession(): Promise<boolean> {
+    const session = readSession();
+    if (!session) return false;
+    try {
+      await this.connect();
+      await this.joinTable(session);
+      return true;
+    } catch (error) {
+      this._lastError.set({
+        code: error instanceof ServerError ? error.code : 'CONNECTION_LOST',
+        message: `Impossible de reprendre votre place : ${error instanceof Error ? error.message : 'erreur inconnue'}`,
+      });
+      return false;
+    }
   }
 
   async leaveTable(): Promise<void> {
-    const tableId = this._table()?.tableId;
     await this.send('leave_table', {});
-    // Départ volontaire : la place est libérée, le jeton ne sert plus.
-    if (tableId) writeToken(tableId, null);
-    this._me.set(null);
-    this._table.set(null);
+    // Départ volontaire : la place est libérée, la session d'onglet ne sert plus.
+    clearSession();
+    this.clearTableState();
   }
 
   private onRawMessage(raw: unknown): void {
@@ -208,21 +262,26 @@ export class WebSocketService {
   /** Applique un message serveur à l'état local. */
   private handle(message: ServerMessage): void {
     switch (message.event) {
-      case 'welcome':
+      case 'welcome': {
         this._me.set({ playerId: message.data.playerId, role: message.data.role });
-        if (this.joiningTableId) writeToken(this.joiningTableId, message.data.playerToken);
+        const session = readSession();
+        if (session) writeSession({ ...session, playerToken: message.data.playerToken });
         break;
+      }
       case 'table_state':
         this._table.set(message.data);
+        if (message.data.phase !== 'results') this._lastRound.set(null);
         break;
       case 'player_joined': {
         const { player } = message.data;
         this.updateTable((t) =>
           t.players.some((p) => p.id === player.id) ? t : { ...t, players: [...t.players, player] },
         );
+        this.addLog(`${player.name} s'assoit à la table.`);
         break;
       }
       case 'player_left':
+        this.addLog(`${this.nameOf(message.data.playerId)} quitte la table.`);
         this.updateTable((t) => ({
           ...t,
           players: t.players.filter((p) => p.id !== message.data.playerId),
@@ -235,6 +294,38 @@ export class WebSocketService {
             p.id === message.data.playerId ? { ...p, connected: message.data.connected } : p,
           ),
         }));
+        this.addLog(
+          `${this.nameOf(message.data.playerId)} ${message.data.connected ? 'est de retour.' : 'est déconnecté.'}`,
+          message.data.connected ? 'info' : 'bad',
+        );
+        break;
+      case 'phase_changed':
+        if (message.data.phase === 'betting' || message.data.phase === 'results') {
+          this.addLog(`— ${PHASE_LABELS[message.data.phase]} —`);
+        }
+        break;
+      case 'bet_placed':
+        this.addLog(`${this.nameOf(message.data.playerId)} mise ${message.data.amount}.`);
+        break;
+      case 'card_dealt':
+        this.addLog(
+          `${this.nameOf(message.data.target)} reçoit ${cardLabel(message.data.card)} (${message.data.handValue}).`,
+        );
+        break;
+      case 'dealer_reveal':
+        this.addLog(`Le croupier révèle ${cardLabel(message.data.card)} (${message.data.handValue}).`);
+        break;
+      case 'turn_changed':
+        this.addLog(`Au tour de ${this.nameOf(message.data.playerId)}.`);
+        break;
+      case 'round_result':
+        this._lastRound.set(message.data);
+        for (const r of message.data.results) {
+          this.addLog(
+            `${this.nameOf(r.playerId)} : ${OUTCOME_LABELS[r.outcome]} (${signed(r.payout)}).`,
+            r.payout > 0 ? 'good' : r.payout < 0 ? 'bad' : 'info',
+          );
+        }
         break;
       case 'ack':
         this.settle(message.data.requestId);
@@ -249,9 +340,21 @@ export class WebSocketService {
         break;
       }
       default:
-        // Événements de jeu (mises, cartes, tours…) : gérés aux étapes 8 et 9.
+        // Événement inconnu ou traité ailleurs : ignoré.
         break;
     }
+  }
+
+  /** Nom affiché d'un participant (le croupier, moi, ou un joueur de l'état reçu). */
+  private nameOf(id: string): string {
+    if (id === 'dealer') return 'Le croupier';
+    const name = this._table()?.players.find((p) => p.id === id)?.name ?? 'Un joueur';
+    return id === this._me()?.playerId ? `${name} (vous)` : name;
+  }
+
+  private addLog(text: string, tone: LogEntry['tone'] = 'info'): void {
+    const entry: LogEntry = { id: ++this.logCounter, text, tone };
+    this._log.update((log) => [...log, entry].slice(-LOG_SIZE));
   }
 
   private updateTable(update: (table: TableState) => TableState): void {
@@ -267,11 +370,17 @@ export class WebSocketService {
     else request.resolve();
   }
 
+  private clearTableState(): void {
+    this._me.set(null);
+    this._table.set(null);
+    this._lastRound.set(null);
+    this._log.set([]);
+  }
+
   /** Connexion perdue : l'état local n'est plus valide, les demandes en cours échouent. */
   private reset(): void {
     this._status.set('disconnected');
-    this._me.set(null);
-    this._table.set(null);
+    this.clearTableState();
     for (const [requestId, request] of this.pending) {
       clearTimeout(request.timer);
       request.reject(new Error('Connexion au serveur perdue.'));

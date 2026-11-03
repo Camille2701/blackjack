@@ -150,11 +150,23 @@ describe('TableManager', () => {
     vi.advanceTimersByTime(GAME_RULES.TURN_DURATION_MS); // auto-stand
     expect(alice.last('round_result')?.data.results[0]).toMatchObject({ outcome: 'win', balance: 1010 });
     expect(m.snapshot('main')?.phase).toBe('results');
-    // Chaque changement de phase est suivi d'un table_state complet.
+    // Chaque lot d'événements est suivi d'un table_state complet.
     expect(alice.events().at(-1)).toBe('table_state');
 
     vi.advanceTimersByTime(GAME_RULES.RESULTS_DURATION_MS);
     expect(m.snapshot('main')?.phase).toBe('betting');
+  });
+
+  it('envoie l’état complet après chaque action, même sans changement de phase', () => {
+    const m = setup();
+    const alice = new Conn('Alice');
+    const bob = new Conn('Bob');
+    join(m, alice);
+    join(m, bob);
+    bob.clear();
+    m.placeBet(alice, 50); // Bob n'a pas misé : on reste en betting
+    expect(bob.events()).toEqual(['bet_placed', 'table_state']);
+    expect(bob.last('table_state')?.data.players[0]).toMatchObject({ bet: 50, balance: 950, status: 'ready' });
   });
 
   it('supprime la table quand le dernier membre part', () => {
