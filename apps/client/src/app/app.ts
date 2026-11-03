@@ -1,12 +1,14 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import { WebSocketService } from './core/websocket.service';
+import { JoinTable } from './features/join/join-table';
+import { TableView } from './features/table/table-view';
 
 @Component({
-  imports: [RouterOutlet],
+  imports: [JoinTable, TableView],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly title = signal('client');
+  protected readonly ws = inject(WebSocketService);
 }

@@ -1,0 +1,27 @@
+<form class="card" [formGroup]="form" (ngSubmit)="submit()">
+  <h1>Rejoindre une table</h1>
+
+  <label>
+    Pseudo
+    <input formControlName="playerName" autocomplete="nickname" maxlength="20" placeholder="2 à 20 caractères" />
+  </label>
+
+  <label>
+    Table
+    <input formControlName="tableId" maxlength="32" />
+  </label>
+
+  <fieldset>
+    <legend>Rôle</legend>
+    <label class="inline"><input type="radio" formControlName="role" value="player" /> Joueur</label>
+    <label class="inline"><input type="radio" formControlName="role" value="spectator" /> Spectateur</label>
+  </fieldset>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <button type="submit" [disabled]="form.invalid || submitting()">
+    {{ submitting() ? 'Connexion…' : 'Rejoindre' }}
+  </button>
+</form>

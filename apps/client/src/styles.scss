@@ -1,1 +1,56 @@
-/* You can add global styles to this file, and also import other style files */
+/* Styles globaux, volontairement sobres : l'interface de jeu arrive à l'étape 8. */
+:root {
+  --bg: #0f3d2e;
+  --card: #fdfcf8;
+  --text: #1d1d1b;
+  --muted: #6b6b66;
+  --accent: #b8860b;
+  --error: #b3261e;
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+h1 { font-size: 1.4rem; margin: 0; }
+
+.card {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+
+label { display: grid; gap: 0.25rem; font-weight: 600; }
+label.inline { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: normal; margin-right: 1rem; }
+fieldset { border: 1px solid #ddd; border-radius: 8px; }
+input:not([type='radio']) { font: inherit; padding: 0.5rem; border: 1px solid #ccc; border-radius: 6px; }
+
+button {
+  font: inherit;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--text); border: 1px solid #ccc; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.players { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.players li { display: flex; justify-content: space-between; padding: 0.5rem 0.75rem; border-radius: 6px; background: #f1efe6; }
+.players li.me { outline: 2px solid var(--accent); }
+
+.muted { color: var(--muted); }
+main > footer.muted { color: #cfe3d8; font-size: 0.85rem; text-align: center; }
+.error { color: var(--error); }

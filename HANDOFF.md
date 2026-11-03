@@ -80,7 +80,11 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - Diffusion par table (`src/network/rooms.ts`, une `Map` table → connexions) : à une arrivée, les autres membres reçoivent `player_joined` (si joueur) puis `table_state` ; à un départ ou une déconnexion, `player_left` (si joueur) puis `table_state`. `table_state` est renvoyé en entier car le nombre de spectateurs n'a pas d'événement dédié.
   - Reste pour l'étape 6 : reconnexion par `playerToken` (ignoré pour l'instant), heartbeat. `send_chat` n'a pas encore de handler (étape 9) : il est validé puis ignoré.
   - Tests : unitaires (parseur, registre) et e2e avec un vrai WebSocket (`test/game.e2e-spec.ts`). Le test e2e HTTP généré doit lui aussi brancher `createWsAdapter`, sinon Nest cherche Socket.IO.
-- [ ] **Étape 4 — Client Angular** : un service WebSocket (connexion, envoi typé, réception validée avec `parseServerMessage`, exposition en signals ou observables), un écran simple pour rejoindre une table.
+- [x] **Étape 4 — Client Angular** : un service WebSocket (connexion, envoi typé, réception validée avec `parseServerMessage`, exposition en signals ou observables), un écran simple pour rejoindre une table.
+  - `apps/client/src/app/core/websocket.service.ts` : URL `ws(s)://<même hôte>/ws` ; `send(event, data)` typé avec `ClientData`, ajoute le `requestId`, valide le message sortant avec `ClientMessageSchema`, résout sur `ack` / rejette (`ServerError`) sur `error` ; réception validée avec `parseServerMessage` ; signals `status`, `me`, `table`, `lastError`, `joined`. La fabrique de socket (`SOCKET_FACTORY`) est remplaçable en test.
+  - Écrans : `features/join/join-table` (pseudo, table, rôle, erreurs serveur lisibles) et `features/table/table-view` (joueurs, spectateurs, quitter). Pas de routing pour l'instant.
+  - Dev : `proxy.conf.json` redirige `/ws` de `ng serve` (4200) vers NestJS (3000), comme Nginx en Docker.
+  - Tests : `websocket.service.spec.ts` (faux socket) et `app.spec.ts`.
 - [ ] **Étape 5 — Docker** (dès que les étapes 3 et 4 tournent, pas à la fin) : Dockerfiles multi-étapes qui compilent `@blackjack/shared` en premier ; client compilé puis servi par Nginx ; serveur compilé puis lancé avec Node LTS ; `docker-compose.yml` à la racine ; Nginx redirige `/ws` vers le serveur (avec les en-têtes `Upgrade` et `Connection`). Résultat attendu : `docker compose up --build` puis `http://localhost:8080`.
 - [ ] **Étape 6 — Couche réseau maison** : tables, heartbeat, accusés, reconnexion par `playerToken`.
 - [ ] **Étape 7 — Logique du blackjack** : en TypeScript pur, sans NestJS, avec tests unitaires (valeur d'une main avec les as, croupier, paiements, blackjack naturel, égalité).
@@ -93,6 +97,7 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
 - Passer de Node 25 à la **version LTS** de Node, en local comme dans les images Docker.
 - Confirmer le nom exact du compte GitHub du prof (`bunlock`) et l'ajouter en collaborateur dès que le dépôt est poussé.
 - Avertissement pnpm sur un module wasm optionnel d'Angular : sans impact, à ignorer.
+- Bundle client à ~730 kB (148 kB compressé), au-dessus de l'avertissement de budget (500 kB) : Zod 4 en représente ~440 kB, car `import { z } from "zod"` embarque toute la bibliothèque (traductions comprises). Piste : réécrire `protocol.ts` avec `zod/mini`. Seuil d'erreur (1 Mo) non atteint.
 
 ## 6. Plan suggéré pour RAPPORT.md
 

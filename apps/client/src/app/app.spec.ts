@@ -1,24 +1,21 @@
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
+import { SOCKET_FACTORY } from './core/websocket.service';
 
 describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-    })
-      .compileComponents();
+      // Aucune vraie connexion pendant les tests.
+      providers: [{ provide: SOCKET_FACTORY, useValue: () => { throw new Error('pas de réseau en test'); } }],
+    }).compileComponents();
   });
 
-  it('should create the app', () => {
-    const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    expect(app).toBeTruthy();
-  });
-
-  it('should render title', async () => {
+  it('affiche le formulaire pour rejoindre une table tant qu’on n’a rien rejoint', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, client');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('h1')?.textContent).toContain('Rejoindre une table');
+    expect(el.querySelector('app-table-view')).toBeNull();
   });
 });

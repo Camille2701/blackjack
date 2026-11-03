@@ -1,0 +1,36 @@
+@if (table(); as t) {
+  <section class="card">
+    <header class="row">
+      <h1>Table « {{ t.tableId }} »</h1>
+      <button type="button" class="secondary" (click)="leave()">Quitter</button>
+    </header>
+
+    <p class="muted">
+      Phase : <strong>{{ t.phase }}</strong>
+      · {{ t.players.length }} joueur(s)
+      · {{ t.spectatorCount }} spectateur(s)
+      @if (isSpectator()) {
+        · vous regardez en spectateur
+      }
+    </p>
+
+    <ul class="players">
+      @for (player of t.players; track player.id) {
+        <li [class.me]="player.id === me()?.playerId">
+          <span>
+            {{ player.name }}
+            @if (player.id === me()?.playerId) {
+              <em>(vous)</em>
+            }
+            @if (!player.connected) {
+              <em>(déconnecté)</em>
+            }
+          </span>
+          <span>{{ player.balance }} jetons</span>
+        </li>
+      } @empty {
+        <li class="muted">Aucun joueur assis pour l'instant.</li>
+      }
+    </ul>
+  </section>
+}
