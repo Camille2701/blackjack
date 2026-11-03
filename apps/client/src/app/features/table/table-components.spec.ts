@@ -102,3 +102,26 @@ describe('PlayerSeat', () => {
     expect(el.querySelector('.seat-result')?.textContent?.trim()).toBe('blackjack +75');
   });
 });
+
+describe('BetPanel (cas limite : mise supérieure au solde)', () => {
+  it('désactive les jetons et le bouton au-delà du solde ; le serveur reste juge', async () => {
+    const { BetPanel } = await import('./bet-panel');
+    const fixture = TestBed.createComponent(BetPanel);
+    fixture.componentRef.setInput('balance', 40);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const chips = Object.fromEntries([...el.querySelectorAll('.chip')].map((b) => [b.textContent!.trim(), (b as HTMLButtonElement).disabled]));
+    expect(chips).toEqual({ '10': false, '25': false, '50': true, '100': true, '500': true });
+
+    const input = el.querySelector('input') as HTMLInputElement;
+    input.value = '45';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect((el.querySelector('button.primary') as HTMLButtonElement).disabled).toBe(true);
+
+    input.value = '40';
+    input.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect((el.querySelector('button.primary') as HTMLButtonElement).disabled).toBe(false);
+  });
+});

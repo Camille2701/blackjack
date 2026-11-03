@@ -139,6 +139,32 @@ describe('TableManager', () => {
     expect(again.last('welcome')?.data.playerId).not.toBe(playerId);
   });
 
+  it('déconnecté pendant son tour sans revenir : il reste au bout du chrono, la manche continue', () => {
+    // Alice 10 + 8, Bob 10 + 7, croupier 9 + 8.
+    const m = setup(['10', '10', '9', '8', '7', '8']);
+    const alice = new Conn('Alice');
+    const bob = new Conn('Bob');
+    join(m, alice);
+    join(m, bob);
+    m.placeBet(alice, 50);
+    m.placeBet(bob, 50);
+    expect(m.snapshot('main')?.currentPlayerId).toBe(alice.last('welcome')!.data.playerId);
+
+    m.disconnect(alice);
+    vi.advanceTimersByTime(GAME_RULES.TURN_DURATION_MS - 1);
+    expect(m.snapshot('main')?.players[0]).toMatchObject({ status: 'playing', connected: false });
+
+    vi.advanceTimersByTime(1); // fin du chrono : Alice reste automatiquement
+    const state = m.snapshot('main')!;
+    expect(state.players[0].status).toBe('stood');
+    expect(state.currentPlayerId).toBe(bob.last('welcome')!.data.playerId);
+
+    m.act(bob, 'stand');
+    expect(bob.last('round_result')?.data.results.map((r) => r.outcome)).toEqual(['win', 'push']);
+    // Toujours dans le délai de grâce : le siège d'Alice est conservé.
+    expect(m.snapshot('main')?.players).toHaveLength(2);
+  });
+
   it('les chronos font avancer la partie : mise expirée, tour expiré, résultats', () => {
     // Alice seule : 10 + 9 contre 10 + 7.
     const m = setup(['10', '10', '9', '7']);

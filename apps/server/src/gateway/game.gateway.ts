@@ -1,4 +1,4 @@
-import { Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Logger, type OnModuleDestroy } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -14,11 +14,18 @@ import {
   INVALID_MESSAGE_EVENT,
   type InvalidMessageData,
 } from '../network/client-message-parser.js';
+import { TABLE_GAME_FACTORY, type TableGameFactory } from '../game/table-game.factory.js';
 import { Heartbeat } from '../network/heartbeat.js';
 import { TableManager, type OpResult } from '../network/table-manager.js';
 
 /** Code de fermeture envoyé à une connexion remplacée par une reconnexion. */
 const SESSION_REPLACED = 4000;
+/**
+ * Taille maximale d'un message reçu. Le plus gros message légitime fait quelques
+ * centaines d'octets (un chat de 300 caractères) ; au-delà, `ws` ferme la
+ * connexion (code 1009) avant même de lire le message.
+ */
+export const MAX_PAYLOAD_BYTES = 16 * 1024;
 
 /**
  * Gateway WebSocket du jeu (WebSocket natif via WsAdapter, chemin `/ws`).
@@ -27,14 +34,19 @@ const SESSION_REPLACED = 4000;
  * `clientMessageParser`), appeler la couche réseau / la logique de jeu, et
  * répondre `ack` ou `error` avec le `requestId` de la demande.
  */
-@WebSocketGateway({ path: '/ws' })
+@WebSocketGateway({ path: '/ws', maxPayload: MAX_PAYLOAD_BYTES })
 export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
   private readonly logger = new Logger(GameGateway.name);
   private readonly heartbeat = new Heartbeat<WebSocket>();
-  private readonly tables = new TableManager<WebSocket>({
-    send: (conn, message) => this.send(conn, message),
-    close: (conn) => conn.close(SESSION_REPLACED, 'Session reprise depuis une autre connexion'),
-  });
+  private readonly tables: TableManager<WebSocket>;
+
+  constructor(@Inject(TABLE_GAME_FACTORY) createGame: TableGameFactory) {
+    this.tables = new TableManager<WebSocket>({
+      send: (conn, message) => this.send(conn, message),
+      close: (conn) => conn.close(SESSION_REPLACED, 'Session reprise depuis une autre connexion'),
+      createGame,
+    });
+  }
 
   afterInit(): void {
     this.heartbeat.start();
