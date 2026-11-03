@@ -1,0 +1,100 @@
+# Passation — Blackjack multijoueur (WebSocket)
+
+Résumé des décisions prises avant de poursuivre dans Claude Code. Les règles permanentes du projet sont dans `CLAUDE.md` ; ce fichier-ci donne l'historique, l'avancement et la suite.
+
+## 1. Consignes du prof (non négociables)
+
+- **WebSocket natif uniquement** : pas de Socket.IO, pas de SSE ni de polling.
+- **Docker** : le projet doit se lancer en **une seule commande** (`docker compose up --build`) pour la correction.
+- **Front** : Angular. **Back** : NestJS. **Types partagés** avec Zod dans un package `shared`.
+- **Rapport** : `RAPPORT.md` à la racine, personnalisé et complet (à rédiger au fil de l'eau, avec mes propres mots et mes vraies difficultés).
+- **GitHub** : dépôt privé partagé au prof, compte `bunlock` (Settings → Collaborators). Nom du compte à confirmer avec le prof.
+
+## 2. Décisions techniques et justifications
+
+| Décision | Pourquoi |
+|---|---|
+| Thème : blackjack multijoueur avec chat de table et spectateurs | Tour par tour avec état caché (carte du croupier) : montre bien la validation côté serveur et la diffusion ciblée. |
+| `@nestjs/platform-ws` + `WsAdapter` | Seul moyen de rester en WebSocket pur avec NestJS (l'adaptateur par défaut est Socket.IO). Même code de gateway, une ligne dans `main.ts`. |
+| Format des messages `{ event, data }` | Imposé par `WsAdapter` pour aiguiller vers `@SubscribeMessage`. Remplace le `{ type, payload }` envisagé au départ. |
+| Package `@blackjack/shared` | `@shared` seul n'est pas un nom de package valide (il faut un scope + un nom). |
+| Monorepo pnpm, tout en ESM | NestJS 12 génère du ESM ; le package partagé est aligné. Imports relatifs avec l'extension `.js`. |
+| État des tables en mémoire | Simplifie Docker. Redis ou Postgres pour conserver les soldes = bonus éventuel plus tard. |
+| Heartbeat avec les frames ping/pong natives | Le navigateur répond automatiquement ; aucun message applicatif nécessaire. |
+| Nginx devant le client, `/ws` redirigé vers NestJS | Même origine pour le front et le WebSocket : pas de CORS, pas d'URL à configurer. |
+
+### Ce que Socket.IO aurait fourni et qu'il faut coder soi-même
+
+C'est la valeur ajoutée du projet, à mettre en avant dans le rapport :
+
+- **Salles** : une `Map` table → connexions, et une diffusion filtrée par table.
+- **Accusés de réception** : un `requestId` dans chaque demande, réponse `ack` ou `error` avec le même identifiant.
+- **Détection des déconnexions** : ping régulier, fermeture des connexions qui ne répondent pas.
+- **Reconnexion** : le serveur envoie un `playerToken` dans `welcome` ; le client le stocke (localStorage) et le renvoie dans `join_table` pour reprendre sa place.
+
+## 3. Conception du jeu
+
+### Phases d'une manche
+
+`waiting` → `betting` → `dealing` → `player_turns` → `dealer_turn` → `results` → retour à `betting` (ou à `waiting` si la table est vide).
+
+- `waiting` → `betting` dès qu'il y a au moins un joueur.
+- `betting` → `dealing` quand toutes les mises sont placées ou que le chrono expire (les joueurs sans mise ne jouent pas la manche).
+- `player_turns` → `dealer_turn` quand tous les joueurs ont fini.
+
+### Rôles
+
+- **Joueur** : mise, puis `hit`, `stand` ou `double` pendant son tour.
+- **Spectateur** : voit la table et le chat, ne peut pas jouer (`SPECTATOR_FORBIDDEN`).
+- **Croupier** : c'est le serveur ; il tire jusqu'à 17.
+
+### Règles (constantes `GAME_RULES` dans le package partagé)
+
+5 joueurs max par table, solde de départ 1000, mise entre 10 et 500, blackjack payé 3:2, 15 s pour miser, 20 s par tour, 5 s d'affichage des résultats, messages de chat limités à 300 caractères.
+
+### Garanties côté serveur
+
+- Le serveur mélange le sabot et tire les cartes.
+- La carte cachée du croupier est envoyée sous la forme `{ hidden: true }` jusqu'à `dealer_reveal`.
+- Toute action hors tour, hors phase ou avec une mise invalide est refusée avec un code d'erreur.
+- Un joueur inactif ou déconnecté pendant son tour « reste » automatiquement à la fin du chrono.
+- Un joueur qui se reconnecte reçoit `table_state` complet.
+
+### Protocole
+
+Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict avec Zod 3 et Zod 4).
+
+- **Client → serveur** : `join_table`, `leave_table`, `place_bet`, `player_action`, `send_chat`.
+- **Serveur → client** : `welcome`, `table_state`, `player_joined`, `player_left`, `player_connection`, `phase_changed`, `bet_placed`, `card_dealt`, `dealer_reveal`, `turn_changed`, `round_result`, `chat_message`, `ack`, `error`.
+- Helpers : `parseClientMessage(raw)` et `parseServerMessage(raw)` gèrent le JSON invalide et la validation Zod.
+- Types utilitaires : `ClientData<"place_bet">`, `ServerData<"table_state">`.
+
+## 4. Avancement
+
+- [x] **Étape 1 — Monorepo** : pnpm workspace, NestJS 12 (`apps/server`), Angular 22 (`apps/client`), `@blackjack/shared` avec Zod. Raccourcis `pnpm build:shared`, `pnpm dev:server`, `pnpm dev:client`. Premier commit `d051e1a`.
+- [x] **Étape 2 — Protocole** : intégrer `protocol.ts` et `CLAUDE.md`, supprimer `PingMessageSchema`, exporter depuis `src/index.ts`, compiler, commit.
+- [ ] **Étape 3 — Gateway NestJS** : accepter une connexion, valider chaque message avec `parseClientMessage`, répondre à `join_table` par `welcome` + `table_state`, renvoyer `error` / `INVALID_MESSAGE` sinon.
+- [ ] **Étape 4 — Client Angular** : un service WebSocket (connexion, envoi typé, réception validée avec `parseServerMessage`, exposition en signals ou observables), un écran simple pour rejoindre une table.
+- [ ] **Étape 5 — Docker** (dès que les étapes 3 et 4 tournent, pas à la fin) : Dockerfiles multi-étapes qui compilent `@blackjack/shared` en premier ; client compilé puis servi par Nginx ; serveur compilé puis lancé avec Node LTS ; `docker-compose.yml` à la racine ; Nginx redirige `/ws` vers le serveur (avec les en-têtes `Upgrade` et `Connection`). Résultat attendu : `docker compose up --build` puis `http://localhost:8080`.
+- [ ] **Étape 6 — Couche réseau maison** : tables, heartbeat, accusés, reconnexion par `playerToken`.
+- [ ] **Étape 7 — Logique du blackjack** : en TypeScript pur, sans NestJS, avec tests unitaires (valeur d'une main avec les as, croupier, paiements, blackjack naturel, égalité).
+- [ ] **Étape 8 — Interface de jeu Angular** : table, cartes, mises, boutons d'action, chronos, résultats.
+- [ ] **Étape 9 — Chat de table et spectateurs.**
+- [ ] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.
+
+## 5. Points en suspens
+
+- Passer de Node 25 à la **version LTS** de Node, en local comme dans les images Docker.
+- Confirmer le nom exact du compte GitHub du prof (`bunlock`) et l'ajouter en collaborateur dès que le dépôt est poussé.
+- Avertissement pnpm sur un module wasm optionnel d'Angular : sans impact, à ignorer.
+
+## 6. Plan suggéré pour RAPPORT.md
+
+1. Présentation du projet et choix du thème.
+2. Architecture (monorepo, schéma client / Nginx / NestJS).
+3. Protocole de messages et rôle de Zod.
+4. Ce qu'il a fallu reconstruire sans Socket.IO (salles, accusés, heartbeat, reconnexion).
+5. Le serveur qui fait autorité : validations, carte cachée, anti-triche.
+6. Docker et lancement en une commande.
+7. Difficultés rencontrées et solutions.
+8. Limites et améliorations possibles.

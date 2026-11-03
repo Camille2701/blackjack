@@ -1,0 +1,46 @@
+# Blackjack multijoueur — contexte du projet
+
+Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket natif** (pas de Socket.IO), avec chat de table et spectateurs.
+
+## Stack
+
+- **Monorepo pnpm** (`pnpm-workspace.yaml` : `apps/*`, `packages/*`), tout en **ESM**.
+- **`apps/server`** : NestJS, gateway WebSocket avec `@nestjs/platform-ws` (`WsAdapter`). Ne jamais installer ni utiliser Socket.IO.
+- **`apps/client`** : Angular (standalone components, SCSS, sans SSR). Connexion avec l'API `WebSocket` native du navigateur, encapsulée dans un service.
+- **`packages/shared`** (`@blackjack/shared`) : schémas Zod du protocole, types déduits et règles du jeu (`GAME_RULES`). C'est la **seule source de vérité** du protocole.
+- **Docker** : `docker compose up --build` doit lancer tout le projet. Nginx sert le client et redirige `/ws` vers le serveur.
+
+## Commandes
+
+- `pnpm build:shared` : compile `@blackjack/shared` (obligatoire après un clone, le serveur et le client lisent `dist/`).
+- `pnpm --filter @blackjack/shared dev` : recompile le package partagé à chaque modification.
+- `pnpm dev:server` : lance NestJS (port 3000).
+- `pnpm dev:client` : lance Angular (port 4200).
+
+## Protocole
+
+- Format imposé par `WsAdapter` : `{ "event": string, "data": object }`.
+- Tous les messages sont définis dans `packages/shared/src/protocol.ts` (`ClientMessageSchema`, `ServerMessageSchema`). Pour ajouter un message : l'ajouter d'abord dans ce fichier, puis dans les unions discriminées.
+- Chaque demande du client porte un `requestId`. Le serveur répond par `ack` ou par `error` avec le même `requestId`.
+- Le heartbeat utilise les frames ping/pong natives de WebSocket, pas de message applicatif.
+
+## Règles impératives
+
+1. **Le serveur fait autorité.** Le client envoie des intentions (miser, tirer, rester) ; le serveur valide et décide. Le client ne calcule jamais un résultat qui fait foi.
+2. **Toujours valider avec Zod** tout message reçu par le serveur (`safeParse`), et renvoyer `error` avec le code `INVALID_MESSAGE` en cas d'échec. Ne jamais faire confiance au client.
+3. **Ne jamais divulguer la carte cachée du croupier** avant `dealer_reveal` : elle est envoyée sous la forme `{ hidden: true }`.
+4. **Vérifier la phase et le tour** avant chaque action (`INVALID_PHASE`, `NOT_YOUR_TURN`, `INSUFFICIENT_BALANCE`, `SPECTATOR_FORBIDDEN`).
+5. **Isolation par table** : un message n'est diffusé qu'aux connexions de la table concernée.
+6. **Utiliser les types de `@blackjack/shared`** des deux côtés ; ne pas redéfinir localement un type de message.
+
+## Organisation du serveur
+
+- La logique du blackjack (sabot, valeur d'une main, croupier, paiements) est en **TypeScript pur**, sans dépendance à NestJS ni à WebSocket, et testée unitairement.
+- La gateway ne fait que : valider, appeler la logique, diffuser.
+- La couche réseau maison (tables, heartbeat, accusés, reconnexion) est isolée dans ses propres fichiers.
+
+## Conventions
+
+- Code, noms de variables et de fichiers en anglais ; commentaires et documentation en français.
+- Commits au format Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+- Le rapport du projet est dans `RAPPORT.md` à la racine.
