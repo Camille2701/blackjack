@@ -85,6 +85,22 @@ describe('WebSocketService', () => {
     expect(service.joined()).toBe(true);
   });
 
+  it('mémorise le playerToken par table et le renvoie au join suivant', async () => {
+    localStorage.clear();
+    const first = service.joinTable({ tableId: 'main', playerName: 'Alice', role: 'player' });
+    expect(socket.sent[0].data['playerToken']).toBeUndefined();
+    socket.receive({ event: 'welcome', data: { playerId: 'a', playerToken: 'tok-1', role: 'player' } });
+    socket.receive({ event: 'table_state', data: table([player('a', 'Alice')]) });
+    socket.receive({ event: 'ack', data: { requestId: socket.sent[0].data.requestId } });
+    await first;
+
+    void service.joinTable({ tableId: 'main', playerName: 'Alice', role: 'player' }).catch(() => undefined);
+    expect(socket.sent[1].data['playerToken']).toBe('tok-1');
+    void service.joinTable({ tableId: 'autre', playerName: 'Alice', role: 'player' }).catch(() => undefined);
+    expect(socket.sent[2].data['playerToken']).toBeUndefined();
+    localStorage.clear();
+  });
+
   it('rejette avec ServerError sur une erreur portant le même requestId', async () => {
     const joined = service.joinTable({ tableId: 'main', playerName: 'Alice', role: 'player' });
     const { requestId } = socket.sent[0].data;

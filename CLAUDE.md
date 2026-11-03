@@ -16,6 +16,7 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 - `pnpm --filter @blackjack/shared dev` : recompile le package partagé à chaque modification.
 - `pnpm dev:server` : lance NestJS (port 3000).
 - `pnpm dev:client` : lance Angular (port 4200), avec un proxy `/ws` vers le serveur.
+- `node apps/server/scripts/ws-client.mjs [url]` : client WebSocket en ligne de commande pour jouer à la main (défaut `ws://localhost:3000/ws`, ou `ws://localhost:8080/ws` via Docker).
 - `docker compose up --build` : lance tout le projet sur http://localhost:8080 (Nginx sert le client et redirige `/ws` vers NestJS).
 
 ## Protocole
@@ -38,7 +39,8 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 
 - La logique du blackjack (sabot, valeur d'une main, croupier, paiements) est en **TypeScript pur**, sans dépendance à NestJS ni à WebSocket, et testée unitairement.
 - La gateway ne fait que : valider, appeler la logique, diffuser.
-- La couche réseau maison (tables, heartbeat, accusés, reconnexion) est isolée dans ses propres fichiers.
+- La logique du jeu est dans `apps/server/src/game/` ; `TableGame` n'a pas de timer (horloge injectée, `tick()` appelé à `endsAt`).
+- La couche réseau maison (tables, heartbeat, accusés, reconnexion) est isolée dans `apps/server/src/network/` (`TableManager`, `Heartbeat`, `Rooms`).
 
 ## Conventions
 

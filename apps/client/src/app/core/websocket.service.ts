@@ -61,6 +61,30 @@ const OPEN = 1;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
+ * Jeton de reconnexion, mémorisé par table : en rechargeant l'onglet, le
+ * joueur retrouve sa place et son solde. Le stockage peut être indisponible
+ * (navigation privée, stockage bloqué) : on s'en passe alors.
+ */
+const tokenKey = (tableId: string) => `blackjack.playerToken.${tableId}`;
+
+function readToken(tableId: string): string | undefined {
+  try {
+    return localStorage.getItem(tokenKey(tableId)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeToken(tableId: string, token: string | null): void {
+  try {
+    if (token === null) localStorage.removeItem(tokenKey(tableId));
+    else localStorage.setItem(tokenKey(tableId), token);
+  } catch {
+    // Stockage indisponible : pas de reconnexion automatique, sans gravité.
+  }
+}
+
+/**
  * Connexion WebSocket native au serveur de jeu.
  *
  * - Envoi typé : `send('join_table', { ... })`, le `requestId` est ajouté ici
@@ -74,6 +98,8 @@ export class WebSocketService {
   private readonly createSocket = inject(SOCKET_FACTORY);
   private socket: SocketLike | null = null;
   private readonly pending = new Map<string, PendingRequest>();
+  /** Table demandée par le dernier `join_table`, pour ranger le jeton reçu dans `welcome`. */
+  private joiningTableId: string | null = null;
 
   private readonly _status = signal<ConnectionStatus>('disconnected');
   private readonly _me = signal<Me | null>(null);
@@ -141,13 +167,18 @@ export class WebSocketService {
     });
   }
 
+  /** Rejoint une table, en reprenant sa place si un jeton a été mémorisé pour elle. */
   joinTable(data: RequestData<'join_table'>): Promise<void> {
     this._lastError.set(null);
-    return this.send('join_table', data);
+    this.joiningTableId = data.tableId;
+    return this.send('join_table', { ...data, playerToken: data.playerToken ?? readToken(data.tableId) });
   }
 
   async leaveTable(): Promise<void> {
+    const tableId = this._table()?.tableId;
     await this.send('leave_table', {});
+    // Départ volontaire : la place est libérée, le jeton ne sert plus.
+    if (tableId) writeToken(tableId, null);
     this._me.set(null);
     this._table.set(null);
   }
@@ -167,6 +198,7 @@ export class WebSocketService {
     switch (message.event) {
       case 'welcome':
         this._me.set({ playerId: message.data.playerId, role: message.data.role });
+        if (this.joiningTableId) writeToken(this.joiningTableId, message.data.playerToken);
         break;
       case 'table_state':
         this._table.set(message.data);
