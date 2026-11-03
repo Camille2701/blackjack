@@ -27,6 +27,7 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 - Le serveur valide chaque message reçu avec Zod (`parseClientMessage`). Le client reçoit les messages avec `JSON.parse` et un garde minimal (champ `event` de type chaîne) : il fait confiance au serveur.
 - Après chaque action, le serveur envoie les événements fins puis un `table_state` complet : **le client affiche `table_state`**, les autres événements servent au journal et aux résultats. Le client ne calcule rien qui fasse foi (seulement le compte à rebours et l'état des boutons, à titre indicatif).
 - Chat : le serveur garde les 50 derniers messages par table et les renvoie (en `chat_message`) à qui arrive ou se reconnecte ; anti-flood à 5 messages / 5 s.
+- Le client se reconnecte tout seul après une coupure (temporisation croissante, 8 essais) et reprend sa place avec le jeton ; pas de reconnexion après le code 4000 ni après « Quitter ». Les messages d'erreur affichés passent par `core/error-messages.ts` (un libellé par code).
 - Session d'onglet en **`sessionStorage`** (jamais `localStorage`, partagé entre onglets) : un rechargement reprend la place avec le `playerToken`.
 - Chaque demande du client porte un `requestId`. Le serveur répond par `ack` ou par `error` avec le même `requestId`.
 - Le heartbeat utilise les frames ping/pong natives de WebSocket, pas de message applicatif.
@@ -44,6 +45,7 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 
 - La logique du blackjack (sabot, valeur d'une main, croupier, paiements) est en **TypeScript pur**, sans dépendance à NestJS ni à WebSocket, et testée unitairement.
 - La gateway ne fait que : valider, appeler la logique, diffuser.
+- Les parties sont créées par `TABLE_GAME_FACTORY` (injectée dans la gateway) : les tests e2e la remplacent pour imposer les cartes.
 - La logique du jeu est dans `apps/server/src/game/` ; `TableGame` n'a pas de timer (horloge injectée, `tick()` appelé à `endsAt`).
 - La couche réseau maison (tables, heartbeat, accusés, reconnexion) est isolée dans `apps/server/src/network/` (`TableManager`, `Heartbeat`, `Rooms`).
 

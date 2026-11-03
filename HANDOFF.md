@@ -112,7 +112,12 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - Serveur : `TableManager.chat` diffuse `chat_message` aux seuls membres de la table (joueurs et spectateurs peuvent écrire), garde les 50 derniers messages par table et les renvoie après `welcome` + `table_state` à l'arrivée et à la reconnexion. Anti-flood : 5 messages par 5 s et par membre (`INVALID_ACTION`). Handler `send_chat` dans la gateway.
   - Client : `chat-panel` (historique, badge spectateur, heure, compteur de caractères, texte échappé par Angular) ; mode spectateur : bandeau, aucun contrôle de jeu, tout le reste visible.
   - Recette (script à 3 clients via Nginx, puis contrôle visuel) : 2 joueurs + 1 spectateur, 3 manches, chat croisé, spectateur refusé s'il mise, carte cachée jamais divulguée, rechargement d'un joueur en pleine manche → même place, solde, mise, main, et historique du chat.
-- [ ] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.
+- [x] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.
+  - Client : messages lisibles par code d'erreur (`core/error-messages.ts`) ; reconnexion automatique avec temporisation croissante (1 s → 30 s, ±20 %, 8 essais, tentative immédiate sur l'événement `online`) ; la table reste affichée pendant la reconnexion ; bandeau et bouton « Réessayer ».
+  - Cas limites testés de bout en bout (`apps/server/test/edge-cases.e2e-spec.ts`) : déconnexion pendant son tour, table pleine, mise supérieure au solde, messages invalides, action d'un spectateur. `TABLE_GAME_FACTORY` permet d'imposer les cartes dans les tests e2e. Messages limités à 16 Ko.
+  - Serveur : `enableShutdownHooks()` (arrêt en moins d'une seconde au lieu de 10 s dans Docker).
+  - `README.md` : prérequis, lancement en une commande, comment jouer, développement, tests.
+  - `docs/notes-rapport.md` : choix techniques, difficultés et solutions (avec fichiers et commits), cas limites, limites. **`RAPPORT.md` reste à rédiger soi-même** à partir de ces notes.
 
 ## 5. Points en suspens
 
