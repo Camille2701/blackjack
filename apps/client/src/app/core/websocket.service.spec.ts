@@ -109,7 +109,7 @@ describe('WebSocketService', () => {
     await expect(joined).rejects.toMatchObject({ code: 'NAME_TAKEN' });
   });
 
-  it('applique player_joined / player_left et ignore les messages hors protocole', () => {
+  it('applique player_joined / player_left et ignore les messages mal formés', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     socket.receive({ event: 'table_state', data: table([player('a', 'Alice')]) });
     socket.receive({ event: 'player_joined', data: { player: player('b', 'Bob') } });
@@ -119,9 +119,13 @@ describe('WebSocketService', () => {
     socket.receive({ event: 'player_left', data: { playerId: 'a' } });
     expect(service.table()?.players.map((p) => p.name)).toEqual(['Bob']);
 
-    socket.receive('{"event":"table_state","data":{"tableId":42}}');
-    expect(service.table()?.players).toHaveLength(1);
-    expect(warn).toHaveBeenCalled();
+    socket.receive('pas du json');
+    socket.receive('{"data":{"tableId":"main"}}'); // sans champ event
+    socket.receive('{"event":42}');
+    socket.receive('{"event":"evenement_inconnu","data":{}}'); // ignoré par le switch
+    expect(service.table()?.players.map((p) => p.name)).toEqual(['Bob']);
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
   });
 
   it('remet l’état à zéro et rejette les demandes en cours à la fermeture', async () => {

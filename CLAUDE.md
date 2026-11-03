@@ -7,7 +7,8 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 - **Monorepo pnpm** (`pnpm-workspace.yaml` : `apps/*`, `packages/*`), tout en **ESM**.
 - **`apps/server`** : NestJS, gateway WebSocket avec `@nestjs/platform-ws` (`WsAdapter`). Ne jamais installer ni utiliser Socket.IO.
 - **`apps/client`** : Angular (standalone components, SCSS, sans SSR). Connexion avec l'API `WebSocket` native du navigateur, encapsulée dans un service.
-- **`packages/shared`** (`@blackjack/shared`) : schémas Zod du protocole, types déduits et règles du jeu (`GAME_RULES`). C'est la **seule source de vérité** du protocole.
+- **`packages/shared`** (`@blackjack/shared`) : schémas Zod du protocole (`protocol.ts`), types déduits et règles du jeu (`GAME_RULES`, dans `rules.ts`, sans Zod). C'est la **seule source de vérité** du protocole.
+- **Zod valide côté serveur ; le client n'utilise que les types et `GAME_RULES`.** Côté client, n'importer de `@blackjack/shared` que des types (`import type`) et `GAME_RULES`, sinon Zod (~440 kB) revient dans le bundle. `GAME_RULES` doit rester exporté nommément dans `index.ts`, et `"sideEffects": false` rester dans le `package.json` du package : les deux sont nécessaires (voir `docs/notes-rapport.md`).
 - **Docker** : `docker compose up --build` doit lancer tout le projet. Nginx sert le client et redirige `/ws` vers le serveur.
 
 ## Commandes
@@ -23,6 +24,7 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 
 - Format imposé par `WsAdapter` : `{ "event": string, "data": object }`.
 - Tous les messages sont définis dans `packages/shared/src/protocol.ts` (`ClientMessageSchema`, `ServerMessageSchema`). Pour ajouter un message : l'ajouter d'abord dans ce fichier, puis dans les unions discriminées.
+- Le serveur valide chaque message reçu avec Zod (`parseClientMessage`). Le client reçoit les messages avec `JSON.parse` et un garde minimal (champ `event` de type chaîne) : il fait confiance au serveur.
 - Chaque demande du client porte un `requestId`. Le serveur répond par `ack` ou par `error` avec le même `requestId`.
 - Le heartbeat utilise les frames ping/pong natives de WebSocket, pas de message applicatif.
 

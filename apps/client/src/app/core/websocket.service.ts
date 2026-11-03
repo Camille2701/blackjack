@@ -1,14 +1,6 @@
 import { computed, Injectable, InjectionToken, inject, signal } from '@angular/core';
-import {
-  ClientMessageSchema,
-  parseServerMessage,
-  type ClientData,
-  type ClientEvent,
-  type ErrorCode,
-  type Role,
-  type ServerMessage,
-  type TableState,
-} from '@blackjack/shared';
+// Types uniquement : Zod reste côté serveur et n'entre pas dans le bundle client.
+import type { ClientData, ClientEvent, ErrorCode, Role, ServerMessage, TableState } from '@blackjack/shared';
 
 /** Sous-ensemble de l'API WebSocket du navigateur utilisé par le service (remplaçable en test). */
 export interface SocketLike {
@@ -57,6 +49,19 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/**
+ * Garde minimal sur un message reçu : un objet avec un champ `event` de type
+ * chaîne. Le serveur fait autorité et valide tout avec Zod ; le client lui
+ * fait confiance pour la forme des données, et ignore les événements inconnus.
+ */
+function isServerMessage(value: unknown): value is ServerMessage {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { event?: unknown }).event === 'string'
+  );
+}
+
 const OPEN = 1;
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -89,7 +94,8 @@ function writeToken(tableId: string, token: string | null): void {
  *
  * - Envoi typé : `send('join_table', { ... })`, le `requestId` est ajouté ici
  *   et la promesse se résout sur `ack` / se rejette sur `error`.
- * - Réception validée avec `parseServerMessage` : un message hors protocole est ignoré.
+ * - Réception : `JSON.parse` et garde minimal (`isServerMessage`) ; la validation
+ *   complète avec Zod est faite par le serveur, qui fait autorité.
  * - État exposé en signals, en lecture seule. Le serveur fait autorité : le
  *   client ne fait que refléter ce qu'il reçoit.
  */
@@ -154,8 +160,8 @@ export class WebSocketService {
     }
 
     const requestId = crypto.randomUUID();
-    // Garde-fou : on n'envoie que des messages conformes au protocole partagé.
-    const message = ClientMessageSchema.parse({ event, data: { ...data, requestId } });
+    // Typé par le protocole partagé ; le serveur revalide tout avec Zod.
+    const message = { event, data: { ...data, requestId } };
 
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -185,12 +191,18 @@ export class WebSocketService {
 
   private onRawMessage(raw: unknown): void {
     if (typeof raw !== 'string') return;
-    const parsed = parseServerMessage(raw);
-    if (!parsed.success) {
-      console.warn('Message serveur hors protocole ignoré :', parsed.error);
+    let message: unknown;
+    try {
+      message = JSON.parse(raw);
+    } catch {
+      console.warn('Message serveur ignoré : JSON invalide.');
       return;
     }
-    this.handle(parsed.message);
+    if (!isServerMessage(message)) {
+      console.warn('Message serveur ignoré : champ « event » manquant.', message);
+      return;
+    }
+    this.handle(message);
   }
 
   /** Applique un message serveur à l'état local. */
