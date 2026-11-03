@@ -1,0 +1,22 @@
+# Lancement complet : docker compose up --build, puis http://localhost:8080
+services:
+  server:
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    environment:
+      PORT: "3000"
+    # Pas de port publié : seul Nginx (service client) parle au serveur, sur /ws.
+    expose:
+      - "3000"
+    restart: unless-stopped
+
+  client:
+    build:
+      context: .
+      dockerfile: apps/client/Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      - server
+    restart: unless-stopped

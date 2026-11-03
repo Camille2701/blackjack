@@ -15,7 +15,8 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 - `pnpm build:shared` : compile `@blackjack/shared` (obligatoire après un clone, le serveur et le client lisent `dist/`).
 - `pnpm --filter @blackjack/shared dev` : recompile le package partagé à chaque modification.
 - `pnpm dev:server` : lance NestJS (port 3000).
-- `pnpm dev:client` : lance Angular (port 4200).
+- `pnpm dev:client` : lance Angular (port 4200), avec un proxy `/ws` vers le serveur.
+- `docker compose up --build` : lance tout le projet sur http://localhost:8080 (Nginx sert le client et redirige `/ws` vers NestJS).
 
 ## Protocole
 

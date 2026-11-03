@@ -85,7 +85,10 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - Écrans : `features/join/join-table` (pseudo, table, rôle, erreurs serveur lisibles) et `features/table/table-view` (joueurs, spectateurs, quitter). Pas de routing pour l'instant.
   - Dev : `proxy.conf.json` redirige `/ws` de `ng serve` (4200) vers NestJS (3000), comme Nginx en Docker.
   - Tests : `websocket.service.spec.ts` (faux socket) et `app.spec.ts`.
-- [ ] **Étape 5 — Docker** (dès que les étapes 3 et 4 tournent, pas à la fin) : Dockerfiles multi-étapes qui compilent `@blackjack/shared` en premier ; client compilé puis servi par Nginx ; serveur compilé puis lancé avec Node LTS ; `docker-compose.yml` à la racine ; Nginx redirige `/ws` vers le serveur (avec les en-têtes `Upgrade` et `Connection`). Résultat attendu : `docker compose up --build` puis `http://localhost:8080`.
+- [x] **Étape 5 — Docker** (dès que les étapes 3 et 4 tournent, pas à la fin) : Dockerfiles multi-étapes qui compilent `@blackjack/shared` en premier ; client compilé puis servi par Nginx ; serveur compilé puis lancé avec Node LTS ; `docker-compose.yml` à la racine ; Nginx redirige `/ws` vers le serveur (avec les en-têtes `Upgrade` et `Connection`). Résultat attendu : `docker compose up --build` puis `http://localhost:8080`.
+  - `apps/server/Dockerfile` et `apps/client/Dockerfile` (contexte = racine) : étape `build` sur `node:26-slim` (installe pnpm avec `npm i -g` : corepack n'est plus livré avec Node depuis la version 25), compile `@blackjack/shared` puis l'application. Serveur : `pnpm deploy --prod --legacy` puis image `node:26-alpine` lancée en utilisateur `node`. Client : `dist/client/browser` servi par `nginx:stable-alpine`.
+  - `apps/client/nginx.conf` : `/ws` → `http://server:3000` avec `Upgrade` / `Connection`, repli SPA sur `index.html`. Le port 3000 n'est pas publié : tout passe par Nginx sur 8080.
+  - Vérifié : deux clients sur `ws://localhost:8080/ws` à la même table se voient (arrivée et départ), une autre table ne reçoit rien.
 - [ ] **Étape 6 — Couche réseau maison** : tables, heartbeat, accusés, reconnexion par `playerToken`.
 - [ ] **Étape 7 — Logique du blackjack** : en TypeScript pur, sans NestJS, avec tests unitaires (valeur d'une main avec les as, croupier, paiements, blackjack naturel, égalité).
 - [ ] **Étape 8 — Interface de jeu Angular** : table, cartes, mises, boutons d'action, chronos, résultats.
@@ -94,7 +97,7 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
 
 ## 5. Points en suspens
 
-- Passer de Node 25 à la **version LTS** de Node, en local comme dans les images Docker.
+- Node LTS (26) : fait dans les images Docker ; `.nvmrc` ajouté à la racine, reste à passer la machine locale de Node 25 à Node 26.
 - Confirmer le nom exact du compte GitHub du prof (`bunlock`) et l'ajouter en collaborateur dès que le dépôt est poussé.
 - Avertissement pnpm sur un module wasm optionnel d'Angular : sans impact, à ignorer.
 - Bundle client à ~730 kB (148 kB compressé), au-dessus de l'avertissement de budget (500 kB) : Zod 4 en représente ~440 kB, car `import { z } from "zod"` embarque toute la bibliothèque (traductions comprises). Piste : réécrire `protocol.ts` avec `zod/mini`. Seuil d'erreur (1 Mo) non atteint.
