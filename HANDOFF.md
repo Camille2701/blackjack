@@ -90,7 +90,11 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
   - `apps/client/nginx.conf` : `/ws` → `http://server:3000` avec `Upgrade` / `Connection`, repli SPA sur `index.html`. Le port 3000 n'est pas publié : tout passe par Nginx sur 8080.
   - Vérifié : deux clients sur `ws://localhost:8080/ws` à la même table se voient (arrivée et départ), une autre table ne reçoit rien.
 - [ ] **Étape 6 — Couche réseau maison** : tables, heartbeat, accusés, reconnexion par `playerToken`.
-- [ ] **Étape 7 — Logique du blackjack** : en TypeScript pur, sans NestJS, avec tests unitaires (valeur d'une main avec les as, croupier, paiements, blackjack naturel, égalité).
+- [x] **Étape 7 — Logique du blackjack** : en TypeScript pur, sans NestJS, avec tests unitaires (valeur d'une main avec les as, croupier, paiements, blackjack naturel, égalité).
+  - `apps/server/src/game/` : `cards.ts` (sabot de 6 jeux, Fisher-Yates avec `crypto.randomInt`, remélange sous 25 %, pile imposée pour les tests), `hand.ts` (valeur avec as à 1 ou 11, blackjack, bust), `rules.ts` (croupier reste sur tous les 17 ; `settle` : blackjack 3:2 arrondi à l'inférieur, égalités, joueur sauté perd toujours), `table-game.ts` (machine à états `TableGame`).
+  - `TableGame` n'a aucun timer : horloge injectée, l'appelant planifie un réveil à `endsAt` et appelle `tick()`. Chaque opération renvoie les messages à diffuser (tous publics, carte cachée en `{ hidden: true }` jusqu'à `dealer_reveal`). La mise est débitée à `place_bet` et rendue avec le gain au règlement. Mises closes quand tous les joueurs connectés ont misé ou au chrono ; tour expiré → `stand` automatique ; blackjack du croupier → pas de tour de joueur ; le croupier ne tire pas si toutes les mains ont sauté.
+  - Nouveau code d'erreur `INVALID_ACTION` dans le protocole (miser deux fois, doubler après deux cartes, mise hors bornes).
+  - Développée avant l'étape 6, qui la branche sur la gateway.
 - [ ] **Étape 8 — Interface de jeu Angular** : table, cartes, mises, boutons d'action, chronos, résultats.
 - [ ] **Étape 9 — Chat de table et spectateurs.**
 - [ ] **Étape 10 — Finitions** : gestion des erreurs côté client, README (lancement en une commande), RAPPORT.md.

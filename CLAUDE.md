@@ -30,7 +30,7 @@ Projet de cours « Web temps réel » : un blackjack multijoueur en **WebSocket 
 1. **Le serveur fait autorité.** Le client envoie des intentions (miser, tirer, rester) ; le serveur valide et décide. Le client ne calcule jamais un résultat qui fait foi.
 2. **Toujours valider avec Zod** tout message reçu par le serveur (`safeParse`), et renvoyer `error` avec le code `INVALID_MESSAGE` en cas d'échec. Ne jamais faire confiance au client.
 3. **Ne jamais divulguer la carte cachée du croupier** avant `dealer_reveal` : elle est envoyée sous la forme `{ hidden: true }`.
-4. **Vérifier la phase et le tour** avant chaque action (`INVALID_PHASE`, `NOT_YOUR_TURN`, `INSUFFICIENT_BALANCE`, `SPECTATOR_FORBIDDEN`).
+4. **Vérifier la phase et le tour** avant chaque action (`INVALID_PHASE`, `NOT_YOUR_TURN`, `INSUFFICIENT_BALANCE`, `INVALID_ACTION`, `SPECTATOR_FORBIDDEN`).
 5. **Isolation par table** : un message n'est diffusé qu'aux connexions de la table concernée.
 6. **Utiliser les types de `@blackjack/shared`** des deux côtés ; ne pas redéfinir localement un type de message.
 

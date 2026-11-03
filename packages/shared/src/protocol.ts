@@ -165,6 +165,7 @@ export const ErrorCodeSchema = z.enum([
   "INVALID_PHASE",        // action impossible dans la phase actuelle
   "NOT_YOUR_TURN",
   "INSUFFICIENT_BALANCE",
+  "INVALID_ACTION",       // action impossible dans l'état actuel (miser deux fois, doubler après 2 cartes…)
   "SPECTATOR_FORBIDDEN",  // un spectateur tente de jouer
   "INVALID_TOKEN",
 ]);
