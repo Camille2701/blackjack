@@ -122,7 +122,6 @@ Défini dans `packages/shared/src/protocol.ts` (vérifié : compile en strict av
 ## 5. Points en suspens
 
 - Node LTS (26) : fait dans les images Docker ; `.nvmrc` ajouté à la racine, reste à passer la machine locale de Node 25 à Node 26.
-- Confirmer le nom exact du compte GitHub du prof (`bunlock`) et l'ajouter en collaborateur dès que le dépôt est poussé.
 - Avertissement pnpm sur un module wasm optionnel d'Angular : sans impact, à ignorer.
 
 ## 6. Plan suggéré pour RAPPORT.md
