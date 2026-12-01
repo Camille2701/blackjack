@@ -6,7 +6,7 @@
     "build:shared": "pnpm --filter @blackjack/shared build",
     "dev:server": "pnpm --filter server start:dev",
     "dev:client": "pnpm --filter client start",
-    "docker:up": "docker compose up --build"
+    "docker:up": "./start.sh"
   },
   "packageManager": "pnpm@10.23.0"
 }

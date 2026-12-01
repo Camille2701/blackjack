@@ -10,7 +10,7 @@ Le serveur fait autorité : il mélange, distribue, vérifie chaque action et ca
 Pour **lancer** le projet :
 
 - [Docker](https://docs.docker.com/get-docker/) avec **Docker Compose v2** (commande `docker compose`).
-- Le port **8080** libre.
+- Un port libre parmi **2727**, 7272, 2772, 7227 (le script de lancement choisit le premier disponible).
 
 Pour **développer** (facultatif) :
 
@@ -20,23 +20,25 @@ Pour **développer** (facultatif) :
 ## Lancement en une commande
 
 ```bash
-docker compose up --build
+./start.sh
 ```
 
-Puis ouvrir **http://localhost:8080**.
+Le script construit les images, publie l'application sur le premier port libre (**2727** en priorité, sinon 7272, 2772 puis 7227) et affiche l'adresse à ouvrir, par exemple **http://localhost:2727**.
 
-La première construction prend quelques minutes (installation des dépendances et compilation). Pour arrêter : `Ctrl+C`, puis `docker compose down`.
+Sans le script (Windows, par exemple) : `docker compose up --build`, puis http://localhost:2727. Pour un autre port : `BLACKJACK_PORT=9000 docker compose up --build` (PowerShell : `$env:BLACKJACK_PORT=9000; docker compose up --build`).
+
+La première construction prend quelques minutes (installation des dépendances et compilation). Pour arrêter : `docker compose down` (ou `Ctrl+C` si lancé avec `docker compose up`).
 
 Deux conteneurs démarrent :
 
 | Service | Rôle | Port |
 |---|---|---|
-| `client` | Nginx : sert l'application Angular et redirige `/ws` vers le serveur | 8080 (publié) |
-| `server` | NestJS : gateway WebSocket et logique du jeu | 3000 (interne, non publié) |
+| `client` | Nginx : sert l'application Angular et redirige `/ws` vers le serveur | 2727 par défaut (publié) |
+| `server` | NestJS : gateway WebSocket et logique du jeu | 2728 (interne, non publié) |
 
 ## Comment jouer
 
-Pour tester à plusieurs sur une seule machine, ouvrir **plusieurs onglets** sur http://localhost:8080 : chaque onglet est un joueur ou un spectateur distinct.
+Pour tester à plusieurs sur une seule machine, ouvrir **plusieurs onglets** sur l'adresse affichée (http://localhost:2727 par défaut) : chaque onglet est un joueur ou un spectateur distinct.
 
 ### Rejoindre une table
 
@@ -79,7 +81,7 @@ Le panneau de droite contient le **chat de la table**, avec l'historique des 50 
 ```bash
 pnpm install
 pnpm build:shared      # compile @blackjack/shared (obligatoire avant le reste)
-pnpm dev:server        # NestJS sur http://localhost:3000 (WebSocket sur /ws)
+pnpm dev:server        # NestJS sur http://localhost:2728 (WebSocket sur /ws)
 pnpm dev:client        # Angular sur http://localhost:4200 (proxy /ws vers le serveur)
 ```
 
@@ -100,7 +102,7 @@ Un petit client en ligne de commande permet de jouer, ou d'observer le protocole
 
 ```bash
 node apps/server/scripts/ws-client.mjs                          # serveur de développement
-node apps/server/scripts/ws-client.mjs ws://localhost:8080/ws   # via Docker
+node apps/server/scripts/ws-client.mjs ws://localhost:2727/ws   # via Docker
 ```
 
 Commandes : `join <pseudo> [table] [spectator]`, `bet <montant>`, `hit`, `stand`, `double`, `leave`, `state`, `raw` (affiche le JSON brut), `quit`, ou un message JSON complet.
@@ -125,6 +127,7 @@ Le protocole est décrit dans `packages/shared/src/protocol.ts`. Chaque message 
 
 ## Dépannage
 
-- **Le port 8080 est déjà utilisé** : modifier la ligne `"8080:80"` de `docker-compose.yml` (par exemple `"8081:80"`), puis ouvrir le port choisi.
+- **Aucun port libre / port imposé** : `BLACKJACK_PORT=<port> ./start.sh` (ou `BLACKJACK_PORT=<port> docker compose up --build`).
+- **Le port 2728 est déjà utilisé en développement** : `PORT=<port> pnpm dev:server`, et reporter ce port dans `apps/client/proxy.conf.json`.
 - **Repartir de zéro** : `docker compose down`, puis `docker compose up --build`.
 - **Deux onglets prennent la même place** : la fonction « dupliquer l'onglet » du navigateur copie aussi la session. Ouvrir plutôt un nouvel onglet vide.

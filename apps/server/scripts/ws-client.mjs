@@ -3,8 +3,8 @@
  * Client WebSocket en ligne de commande, pour jouer « à la main » et observer
  * le protocole. WebSocket natif de Node (≥ 22), aucune dépendance.
  *
- *   node apps/server/scripts/ws-client.mjs [url]       (défaut : ws://localhost:3000/ws)
- *   node apps/server/scripts/ws-client.mjs ws://localhost:8080/ws   (via Nginx / Docker)
+ *   node apps/server/scripts/ws-client.mjs [url]       (défaut : ws://localhost:2728/ws)
+ *   node apps/server/scripts/ws-client.mjs ws://localhost:2727/ws   (via Nginx / Docker)
  *
  * Commandes : join <pseudo> [table] [spectator] [jeton] · bet <montant> · hit · stand
  *             double · leave · state · raw (affiche le JSON brut) · quit
@@ -12,7 +12,7 @@
  */
 import readline from 'node:readline';
 
-const url = process.argv[2] ?? 'ws://localhost:3000/ws';
+const url = process.argv[2] ?? 'ws://localhost:2728/ws';
 const SUITS = { hearts: '♥', diamonds: '♦', clubs: '♣', spades: '♠' };
 
 let counter = 0;

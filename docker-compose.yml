@@ -1,14 +1,15 @@
-# Lancement complet : docker compose up --build, puis http://localhost:8080
+# Lancement complet : ./start.sh (premier port libre à partir de 2727)
+# ou docker compose up --build, puis http://localhost:2727 (BLACKJACK_PORT pour en changer)
 services:
   server:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
     environment:
-      PORT: "3000"
+      PORT: "2728"
     # Pas de port publié : seul Nginx (service client) parle au serveur, sur /ws.
     expose:
-      - "3000"
+      - "2728"
     restart: unless-stopped
 
   client:
@@ -16,7 +17,7 @@ services:
       context: .
       dockerfile: apps/client/Dockerfile
     ports:
-      - "8080:80"
+      - "${BLACKJACK_PORT:-2727}:80"
     depends_on:
       - server
     restart: unless-stopped

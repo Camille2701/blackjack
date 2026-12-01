@@ -27,5 +27,5 @@ WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 COPY --from=build --chown=node:node /repo/apps/server/dist ./dist
 USER node
-EXPOSE 3000
+EXPOSE 2728
 CMD ["node", "dist/main.js"]
